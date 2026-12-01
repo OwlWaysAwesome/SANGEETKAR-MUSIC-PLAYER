@@ -1,30 +1,37 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
+  ChevronLeft,
   Link2,
+  Lock,
   LogOut,
+  MoreHorizontal,
   PanelRight,
   RefreshCw,
   Shield,
   ShieldOff,
   Trash2,
-  Users,
+  User,
   WifiOff,
 } from 'lucide-react';
+import BrandMark from '../BrandMark';
+import SearchBar from './SearchBar';
 import type { ActiveIdentity } from '../../context/AuthContext';
 import type { ClockStats } from '../../lib/socket';
+import type { Track } from '../../types/room';
 
 interface TopBarProps {
   roomId: string;
   isHost: boolean;
+  canControl: boolean;
   allowGuestControl: boolean;
-  listenerCount: number;
   queueCount: number;
   isSidebarOpen: boolean;
   isBuffering: boolean;
   clockStats: ClockStats;
   driftMs: number;
   identity: ActiveIdentity | null;
+  searchInputRef: React.RefObject<HTMLInputElement | null>;
   onGoHome: () => void;
   onCopyInvite: () => void;
   onToggleGuestControl: () => void;
@@ -32,19 +39,24 @@ interface TopBarProps {
   onToggleSidebar: () => void;
   onOpenProfileModal: () => void;
   onLeaveOrDelete: () => void;
+  onAddToQueue: (track: Track, playNext?: boolean) => void;
+  onAddBulkToQueue: (tracks: Track[]) => void;
+  onAfterSearchAction?: () => void;
+  onToast: (msg: string, type?: 'success' | 'error' | 'info' | 'warning') => void;
 }
 
 const TopBar: React.FC<TopBarProps> = ({
   roomId,
   isHost,
+  canControl,
   allowGuestControl,
-  listenerCount,
   queueCount,
   isSidebarOpen,
   isBuffering,
   clockStats,
   driftMs,
   identity,
+  searchInputRef,
   onGoHome,
   onCopyInvite,
   onToggleGuestControl,
@@ -52,8 +64,33 @@ const TopBar: React.FC<TopBarProps> = ({
   onToggleSidebar,
   onOpenProfileModal,
   onLeaveOrDelete,
+  onAddToQueue,
+  onAddBulkToQueue,
+  onAfterSearchAction,
+  onToast,
 }) => {
   const [copied, setCopied] = useState(false);
+  const [resyncSpin, setResyncSpin] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const mobileMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (mobileMenuRef.current && !mobileMenuRef.current.contains(e.target as Node)) {
+        setMobileMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [mobileMenuOpen]);
 
   const handleCopy = () => {
     onCopyInvite();
@@ -61,168 +98,302 @@ const TopBar: React.FC<TopBarProps> = ({
     setTimeout(() => setCopied(false), 1800);
   };
 
+  const handleResync = () => {
+    onForceResync();
+    setResyncSpin(true);
+    setTimeout(() => setResyncSpin(false), 650);
+  };
+
   const syncLabel = !clockStats.connected
-    ? 'Reconnecting'
+    ? 'Offline'
     : isBuffering
     ? 'Buffering'
     : clockStats.rttMs !== null
-    ? `Synced · ${clockStats.rttMs}ms`
+    ? `${clockStats.rttMs}ms`
     : 'Synced';
 
   const syncDotClass = !clockStats.connected
-    ? 'bg-red-400'
+    ? 'bg-rose-400'
     : isBuffering || driftMs > 500
     ? 'bg-amber-400'
     : 'bg-emerald-400';
 
   return (
-    <header className="flex items-center justify-between gap-2 w-full z-20 shrink-0">
-      {/* Left: Brand & Room Invite Pill */}
-      <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+    <header className="relative z-40 w-full shrink-0 px-4 pt-3.5 pb-2 md:px-6 md:pt-4 md:pb-2.5">
+      {/* ================================================================
+          MOBILE HEADER (Clean minimal atmospheric bar)
+          ================================================================ */}
+      <div className="flex md:hidden items-center justify-between gap-2">
         <button
           type="button"
           onClick={onGoHome}
-          className="font-display text-2xl sm:text-[26px] leading-none tracking-wide text-[#f4f1ea] hover:text-white transition-colors shrink-0"
+          className="glass-pill w-9 h-9 rounded-full flex items-center justify-center text-white/85 cursor-pointer"
+          aria-label="Back to Lobby"
           title="Back to Lobby"
         >
-          Sangeetkar
+          <ChevronLeft className="w-5 h-5" />
         </button>
-
-        <div className="h-4 w-px bg-white/10 hidden sm:block" />
 
         <button
           type="button"
           onClick={handleCopy}
-          className="flex items-center gap-2 px-3 py-1.5 rounded-full studio-surface hover:bg-white/[0.09] transition-colors text-xs text-white/80 hover:text-white shrink-0"
-          title="Copy room invite link"
+          className="glass-pill px-3.5 py-1.5 rounded-full flex items-center gap-2 text-xs cursor-pointer"
+          title="Tap to copy room invite link"
         >
           {copied ? (
             <>
               <Check className="w-3.5 h-3.5 text-emerald-400" />
-              <span className="text-emerald-300 font-medium">Link copied</span>
+              <span className="text-emerald-200 font-medium">Invite copied</span>
             </>
           ) : (
             <>
-              <Link2 className="w-3.5 h-3.5 text-white/45" />
-              <span className="font-mono-num uppercase tracking-wider text-[11px] text-white/80">
+              <span className={`w-1.5 h-1.5 rounded-full ${syncDotClass}`} />
+              <span className="font-mono-num uppercase tracking-wider text-[11px] text-white/90">
                 {roomId}
               </span>
-              <span className="hidden md:inline text-[11px] text-white/40">Invite</span>
+              <Link2 className="w-3 h-3 text-white/45" />
             </>
           )}
         </button>
+
+        <div className="relative" ref={mobileMenuRef}>
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((v) => !v)}
+            className="glass-pill w-9 h-9 rounded-full flex items-center justify-center text-white/85 cursor-pointer"
+            aria-label="Room options"
+            aria-expanded={mobileMenuOpen}
+          >
+            <MoreHorizontal className="w-5 h-5" />
+          </button>
+
+          {mobileMenuOpen && (
+            <div className="popover-enter absolute right-0 top-full mt-2 w-56 rounded-2xl glass-popover p-1.5 z-50 flex flex-col gap-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  handleResync();
+                  setMobileMenuOpen(false);
+                }}
+                className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-white/85 hover:bg-white/[0.08] text-left cursor-pointer"
+              >
+                <RefreshCw className="w-4 h-4 text-white/55" />
+                <span>Resync audio clock</span>
+              </button>
+
+              {isHost && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onToggleGuestControl();
+                    setMobileMenuOpen(false);
+                  }}
+                  className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-white/85 hover:bg-white/[0.08] text-left cursor-pointer"
+                >
+                  {allowGuestControl ? (
+                    <Shield className="w-4 h-4 text-emerald-300" />
+                  ) : (
+                    <ShieldOff className="w-4 h-4 text-white/55" />
+                  )}
+                  <span>{allowGuestControl ? 'Controls: Open Jam' : 'Controls: Host Only'}</span>
+                </button>
+              )}
+
+              {identity && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenProfileModal();
+                    setMobileMenuOpen(false);
+                  }}
+                  className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-white/85 hover:bg-white/[0.08] text-left cursor-pointer"
+                >
+                  <User className="w-4 h-4 text-white/55" />
+                  <span className="truncate">Profile · {identity.username}</span>
+                </button>
+              )}
+
+              <div className="h-px bg-white/[0.08] my-1" />
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onLeaveOrDelete();
+                }}
+                className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-rose-300 hover:bg-rose-500/15 text-left cursor-pointer"
+              >
+                {isHost ? <Trash2 className="w-4 h-4" /> : <LogOut className="w-4 h-4" />}
+                <span>{isHost ? 'End room for everyone' : 'Leave room'}</span>
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* Right: Sync Status, Host Controls, Identity, Drawer Toggle, Leave */}
-      <div className="flex items-center gap-1.5 sm:gap-2">
-        {/* Live Sync Status (click to force resync) */}
-        <button
-          type="button"
-          onClick={onForceResync}
-          className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full studio-surface hover:bg-white/[0.09] transition-colors text-[11px] text-white/65 hover:text-white group"
-          title="Click to resync audio with room clock"
-        >
-          {!clockStats.connected ? (
-            <WifiOff className="w-3.5 h-3.5 text-red-400" />
-          ) : (
-            <span className={`w-1.5 h-1.5 rounded-full ${syncDotClass}`} />
-          )}
-          <span className="font-mono-num">{syncLabel}</span>
-          <RefreshCw className="w-3 h-3 text-white/30 group-hover:text-white/70 transition-colors" />
-        </button>
-
-        {/* Listener count quick badge */}
-        <button
-          type="button"
-          onClick={onToggleSidebar}
-          className="hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 rounded-full studio-surface hover:bg-white/[0.09] transition-colors text-[11px] text-white/65"
-          title={`${listenerCount} listening`}
-        >
-          <Users className="w-3.5 h-3.5 text-white/45" />
-          <span className="font-mono-num">{listenerCount}</span>
-        </button>
-
-        {/* Host-only Guest Control Toggle */}
-        {isHost && (
+      {/* ================================================================
+          DESKTOP HEADER (Studio bar with centered Liquid-Glass Command Search)
+          ================================================================ */}
+      <div className="hidden md:grid grid-cols-[1fr_minmax(280px,460px)_1fr] items-center gap-4">
+        {/* Left: Brand & Room Invite Pill */}
+        <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
-            onClick={onToggleGuestControl}
-            className={`p-2 sm:px-3 sm:py-1.5 rounded-full studio-surface transition-colors flex items-center gap-1.5 text-[11px] ${
-              allowGuestControl
-                ? 'text-emerald-300 hover:bg-emerald-500/10'
-                : 'text-white/45 hover:bg-white/[0.09] hover:text-white/75'
-            }`}
-            title={
-              allowGuestControl
-                ? 'Everyone can control playback & queue (click to lock to host only)'
-                : 'Host-only controls (click to allow everyone)'
-            }
+            onClick={onGoHome}
+            className="group flex items-center gap-2.5 shrink-0 cursor-pointer"
+            title="Back to Lobby"
           >
-            {allowGuestControl ? (
-              <Shield className="w-3.5 h-3.5" />
-            ) : (
-              <ShieldOff className="w-3.5 h-3.5" />
-            )}
-            <span className="hidden xl:inline">{allowGuestControl ? 'Open Jam' : 'Host Only'}</span>
+            <BrandMark className="w-7 h-7 transition-transform duration-200 group-hover:scale-105" />
+            <span className="text-[15px] font-semibold tracking-[-0.02em] text-[#f5f6fa] group-hover:text-white transition-colors">
+              Sangeetkar
+            </span>
           </button>
-        )}
 
-        {/* User Identity Chip (click to edit guest nickname) */}
-        {identity && (
+          <div className="h-4 w-px bg-white/12 shrink-0" />
+
           <button
             type="button"
-            onClick={onOpenProfileModal}
-            className="hidden md:flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full studio-surface hover:bg-white/[0.09] transition-colors max-w-[150px]"
-            title="Profile & nickname"
+            onClick={handleCopy}
+            className="glass-pill flex items-center gap-2 px-3 py-1.5 rounded-full text-xs text-white/85 hover:text-white shrink-0 cursor-pointer"
+            title="Copy room invite link"
           >
-            {identity.avatar ? (
-              <img
-                src={identity.avatar}
-                alt={identity.username}
-                className="w-5 h-5 rounded-full object-cover"
-              />
+            {copied ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-400" />
+                <span className="text-emerald-200 font-medium">Copied</span>
+              </>
             ) : (
-              <span
-                className="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-semibold text-white shrink-0"
-                style={{ backgroundColor: identity.avatarColor }}
-              >
-                {identity.username.slice(0, 1).toUpperCase()}
+              <>
+                <Link2 className="w-3.5 h-3.5 text-[var(--ink-tertiary)]" />
+                <span className="font-mono-num uppercase tracking-wider text-[11px] text-white/90">
+                  {roomId}
+                </span>
+                <span className="hidden xl:inline text-[11px] text-[var(--ink-tertiary)]">
+                  Invite
+                </span>
+              </>
+            )}
+          </button>
+        </div>
+
+        {/* Center: Liquid-Glass Command Search & URL Import */}
+        <div className="w-full flex justify-center">
+          {canControl ? (
+            <SearchBar
+              inputRef={searchInputRef}
+              canControl={canControl}
+              onAddToQueue={onAddToQueue}
+              onAddBulkToQueue={onAddBulkToQueue}
+              onAfterImport={onAfterSearchAction}
+              onToast={onToast}
+            />
+          ) : (
+            <div className="glass-pill px-4 py-2 rounded-full flex items-center gap-2 text-xs text-[var(--ink-secondary)]">
+              <Lock className="w-3.5 h-3.5 text-[var(--ink-tertiary)]" />
+              <span>Listening along · host controls playback</span>
+            </div>
+          )}
+        </div>
+
+        {/* Right: Telemetry, Host Toggle, Identity, Panel Toggle, Leave */}
+        <div className="flex items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={handleResync}
+            className="glass-pill hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-full text-[11px] text-[var(--ink-secondary)] hover:text-white cursor-pointer"
+            title="Click to resync audio with room clock"
+          >
+            {!clockStats.connected ? (
+              <WifiOff className="w-3.5 h-3.5 text-rose-400" />
+            ) : (
+              <span className={`w-1.5 h-1.5 rounded-full ${syncDotClass}`} />
+            )}
+            <span className="font-mono-num">{syncLabel}</span>
+            <RefreshCw
+              className={`w-3 h-3 text-white/40 transition-transform duration-500 ${
+                resyncSpin ? 'rotate-360 text-white' : ''
+              }`}
+            />
+          </button>
+
+          {isHost && (
+            <button
+              type="button"
+              onClick={onToggleGuestControl}
+              className={`glass-pill px-3 py-1.5 rounded-full flex items-center gap-1.5 text-[11px] font-medium cursor-pointer ${
+                allowGuestControl ? 'text-emerald-200' : 'text-[var(--ink-secondary)]'
+              }`}
+              title={
+                allowGuestControl
+                  ? 'Everyone can control playback & queue (click to lock to host only)'
+                  : 'Host-only controls (click to allow everyone)'
+              }
+            >
+              {allowGuestControl ? (
+                <Shield className="w-3.5 h-3.5 text-emerald-400" />
+              ) : (
+                <ShieldOff className="w-3.5 h-3.5 text-white/50" />
+              )}
+              <span className="hidden xl:inline">
+                {allowGuestControl ? 'Open Jam' : 'Host Only'}
+              </span>
+            </button>
+          )}
+
+          {identity && (
+            <button
+              type="button"
+              onClick={onOpenProfileModal}
+              className="glass-pill flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full max-w-[140px] cursor-pointer"
+              title="Edit display name & avatar"
+            >
+              {identity.avatar ? (
+                <img
+                  src={identity.avatar}
+                  alt={identity.username}
+                  className="w-6 h-6 rounded-full object-cover ring-1 ring-white/15 shrink-0"
+                />
+              ) : (
+                <span
+                  className="w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-semibold text-white shrink-0 ring-1 ring-white/20"
+                  style={{ backgroundColor: identity.avatarColor }}
+                >
+                  {identity.username.slice(0, 1).toUpperCase()}
+                </span>
+              )}
+              <span className="text-xs font-medium text-white/90 truncate hidden xl:inline">
+                {identity.username}
+              </span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={onToggleSidebar}
+            className={`glass-pill h-9 px-3 rounded-full flex items-center gap-1.5 text-xs font-medium cursor-pointer ${
+              isSidebarOpen ? 'text-white ring-1 ring-white/20' : 'text-[var(--ink-secondary)]'
+            }`}
+            title={isSidebarOpen ? 'Hide side panel' : 'Show Queue, Lyrics & People'}
+            aria-label="Toggle side panel"
+          >
+            <PanelRight className="w-4 h-4" />
+            {queueCount > 0 && !isSidebarOpen && (
+              <span className="font-mono-num text-[10px] px-1.5 py-0.5 rounded-full bg-white/14 text-white">
+                {queueCount}
               </span>
             )}
-            <span className="text-xs text-white/80 truncate">{identity.username}</span>
           </button>
-        )}
 
-        {/* Sidebar / Queue Drawer Toggle */}
-        <button
-          type="button"
-          onClick={onToggleSidebar}
-          className={`relative p-2 sm:px-3 sm:py-1.5 rounded-full studio-surface transition-colors flex items-center gap-1.5 text-xs ${
-            isSidebarOpen
-              ? 'bg-white/[0.12] text-white'
-              : 'text-white/65 hover:text-white hover:bg-white/[0.09]'
-          }`}
-          title="Toggle Queue & Search panel"
-        >
-          <PanelRight className="w-4 h-4" />
-          <span className="hidden sm:inline text-[11px] font-medium">Queue</span>
-          {queueCount > 0 && (
-            <span className="font-mono-num text-[10px] px-1.5 py-0.2 rounded-full bg-white/15 text-white/90">
-              {queueCount}
-            </span>
-          )}
-        </button>
-
-        {/* Leave / End Room */}
-        <button
-          type="button"
-          onClick={onLeaveOrDelete}
-          className="p-2 rounded-full studio-surface text-white/55 hover:text-red-300 hover:bg-red-500/12 transition-colors"
-          title={isHost ? 'End Room' : 'Leave Room'}
-          aria-label={isHost ? 'End Room' : 'Leave Room'}
-        >
-          {isHost ? <Trash2 className="w-4 h-4" /> : <LogOut className="w-4 h-4" />}
-        </button>
+          <button
+            type="button"
+            onClick={onLeaveOrDelete}
+            className="glass-pill w-9 h-9 rounded-full flex items-center justify-center text-white/60 hover:text-rose-300 cursor-pointer"
+            title={isHost ? 'End Room' : 'Leave Room'}
+            aria-label={isHost ? 'End Room' : 'Leave Room'}
+          >
+            {isHost ? <Trash2 className="w-4 h-4" /> : <LogOut className="w-4 h-4" />}
+          </button>
+        </div>
       </div>
     </header>
   );

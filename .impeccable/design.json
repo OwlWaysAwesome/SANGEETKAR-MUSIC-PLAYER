@@ -1,0 +1,135 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-01T18:03:00Z",
+  "title": "Design System: Sangeetkar",
+  "extensions": {
+    "colorMeta": {
+      "obsidian-ground": {
+        "role": "neutral",
+        "displayName": "Obsidian Ground",
+        "canonical": "#07070b",
+        "tonalRamp": ["#040407", "#07070b", "#0e1018", "#151824", "#222638", "#3a405c", "#7d85a6", "#e6eaf7"]
+      },
+      "ambient-primary": {
+        "role": "primary",
+        "displayName": "Ambient Primary (Dynamic / Nocturne Violet)",
+        "canonical": "#7c6bf0",
+        "tonalRamp": ["#191538", "#2d2563", "#493d9e", "#6555cc", "#7c6bf0", "#9c8ef7", "#c4bbfc", "#edeaff"]
+      },
+      "ambient-secondary": {
+        "role": "secondary",
+        "displayName": "Ambient Secondary (Dynamic / Midnight Sapphire)",
+        "canonical": "#3b6ef5",
+        "tonalRamp": ["#0d1b3d", "#162f6b", "#20449c", "#2d5bc9", "#3b6ef5", "#6991f8", "#a4bdfc", "#e4ecff"]
+      },
+      "ink-primary": {
+        "role": "neutral",
+        "displayName": "Luminous Ink",
+        "canonical": "#f5f6fa",
+        "tonalRamp": ["#171923", "#2d3142", "#515872", "#7a829e", "#a6aec4", "#cbd1e1", "#e4e7f2", "#f5f6fa"]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "Lobby hero headline." },
+      "headline": { "displayName": "Headline", "purpose": "Desktop Now Playing track title and empty-room heading." },
+      "title": { "displayName": "Title", "purpose": "Mobile track title and modal headers." },
+      "body": { "displayName": "Body", "purpose": "Queue rows, inputs, controls, and descriptions." },
+      "mono-telemetry": { "displayName": "Mono Telemetry", "purpose": "Tabular timers, RTT milliseconds, room codes, and shortcut hints." }
+    },
+    "shadows": [
+      {
+        "name": "glass-panel",
+        "value": "inset 0 1px 0 rgba(255, 255, 255, 0.2), inset 0 0 0 1px rgba(255, 255, 255, 0.085), 0 28px 72px -20px rgba(0, 0, 0, 0.75)",
+        "purpose": "Floating desktop sidebar, Lobby console, and stage lyrics panel."
+      },
+      {
+        "name": "glass-dock",
+        "value": "inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 0 0 1px rgba(255, 255, 255, 0.095), 0 24px 64px -16px rgba(0, 0, 0, 0.8)",
+        "purpose": "Anchored desktop transport dock and floating mobile dock pill."
+      },
+      {
+        "name": "artwork-chromatic",
+        "value": "0 34px 86px -22px color-mix(in srgb, var(--ambient-primary, #7c6bf0) 36%, rgba(0, 0, 0, 0.9)), 0 18px 36px -14px rgba(0, 0, 0, 0.72)",
+        "purpose": "Grounded chromatic shadow cast below active album artwork."
+      }
+    ],
+    "motion": [
+      { "name": "ease-out-expo", "value": "cubic-bezier(0.16, 1, 0.3, 1)", "purpose": "Primary arrival, sheet, popover, and tab-indicator easing." },
+      { "name": "ease-out-quart", "value": "cubic-bezier(0.25, 1, 0.5, 1)", "purpose": "Secondary hover and state deceleration." }
+    ],
+    "breakpoints": [
+      { "name": "sm", "value": "640px" },
+      { "name": "md", "value": "768px" },
+      { "name": "lg", "value": "1024px" },
+      { "name": "xl", "value": "1280px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary CTA Button",
+      "kind": "button",
+      "refersTo": "cta-primary",
+      "description": "High-contrast luminous primary action in Lobby and modals.",
+      "html": "<button class=\"ds-cta\" type=\"button\">Start a Listening Room</button>",
+      "css": ".ds-cta { background: linear-gradient(180deg, #ffffff 0%, #eaeef9 100%); color: #090a10; font-family: 'Figtree', sans-serif; font-size: 14px; font-weight: 600; padding: 14px 22px; border-radius: 16px; border: none; cursor: pointer; box-shadow: inset 0 1px 0 #ffffff, 0 14px 36px -10px rgba(124, 107, 240, 0.45); transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), filter 180ms ease; } .ds-cta:hover { filter: brightness(1.04); } .ds-cta:active { transform: scale(0.98); }"
+    },
+    {
+      "name": "Sculpted Play Ring",
+      "kind": "button",
+      "refersTo": "glass-pill",
+      "description": "Hero refractive liquid-glass Play/Pause focal button.",
+      "html": "<button class=\"ds-play-ring\" type=\"button\" aria-label=\"Play\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"currentColor\"><polygon points=\"6 3 20 12 6 21 6 3\"/></svg></button>",
+      "css": ".ds-play-ring { width: 52px; height: 52px; border-radius: 9999px; border: none; color: #ffffff; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; background: radial-gradient(circle at 30% 22%, rgba(255,255,255,0.28) 0%, rgba(255,255,255,0.07) 52%, rgba(0,0,0,0.24) 100%), rgba(76, 66, 148, 0.72); box-shadow: inset 0 1.5px 0 rgba(255,255,255,0.48), inset 0 0 0 1.5px rgba(188,176,255,0.75), 0 14px 32px -8px rgba(124,107,240,0.52); transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1); } .ds-play-ring:hover { transform: scale(1.06); } .ds-play-ring:active { transform: scale(0.93); }"
+    },
+    {
+      "name": "Liquid Glass Pill",
+      "kind": "chip",
+      "refersTo": "glass-pill",
+      "description": "Tactile interactive pill for room invite codes, telemetry, and quick actions.",
+      "html": "<button class=\"ds-glass-pill\" type=\"button\">LOUNGE · Invite</button>",
+      "css": ".ds-glass-pill { background: linear-gradient(180deg, rgba(255,255,255,0.095) 0%, rgba(255,255,255,0.03) 100%); color: #f5f6fa; font-family: 'Figtree', sans-serif; font-size: 12px; font-weight: 500; padding: 7px 14px; border-radius: 9999px; border: none; cursor: pointer; backdrop-filter: blur(26px) saturate(165%); box-shadow: inset 0 1px 0 rgba(255,255,255,0.18), inset 0 0 0 1px rgba(255,255,255,0.09), 0 8px 22px -10px rgba(0,0,0,0.58); transition: background 180ms ease, transform 150ms cubic-bezier(0.16, 1, 0.3, 1); } .ds-glass-pill:hover { background: linear-gradient(180deg, rgba(255,255,255,0.145) 0%, rgba(255,255,255,0.05) 100%); } .ds-glass-pill:active { transform: scale(0.96); }"
+    },
+    {
+      "name": "Command Search Input",
+      "kind": "input",
+      "refersTo": "glass-pill",
+      "description": "Recessed smoked-glass search and URL import bar.",
+      "html": "<input class=\"ds-search-input\" type=\"text\" placeholder=\"Search songs or paste Spotify, YouTube, Apple link…\" />",
+      "css": ".ds-search-input { width: 360px; background: linear-gradient(180deg, rgba(0,0,0,0.2) 0%, rgba(255,255,255,0.035) 100%), rgba(12,13,22,0.48); color: #f5f6fa; font-family: 'Figtree', sans-serif; font-size: 13px; padding: 10px 16px; border-radius: 9999px; border: none; outline: none; box-shadow: inset 0 1px 2px rgba(0,0,0,0.36), inset 0 0 0 1px rgba(255,255,255,0.095); transition: box-shadow 200ms ease; } .ds-search-input:focus { box-shadow: inset 0 1px 0 rgba(255,255,255,0.18), inset 0 0 0 1.5px rgba(154,142,248,0.82), 0 12px 32px -12px rgba(0,0,0,0.68); }"
+    },
+    {
+      "name": "Liquid Glass Panel",
+      "kind": "card",
+      "refersTo": "glass-panel",
+      "description": "Primary floating container for the desktop side rail and Lobby console.",
+      "html": "<div class=\"ds-glass-panel\"><strong>Up Next</strong><p>Midnight Mirage · 3:56</p></div>",
+      "css": ".ds-glass-panel { background: linear-gradient(155deg, rgba(255,255,255,0.085) 0%, rgba(255,255,255,0.025) 36%, rgba(0,0,0,0.14) 100%), rgba(18,18,32,0.58); color: #f5f6fa; font-family: 'Figtree', sans-serif; font-size: 13px; padding: 20px 24px; border-radius: 24px; backdrop-filter: blur(42px) saturate(185%); box-shadow: inset 0 1px 0 rgba(255,255,255,0.2), inset 0 0 0 1px rgba(255,255,255,0.085), 0 28px 72px -20px rgba(0,0,0,0.75); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Nocturne Liquid Glass",
+    "overview": "Sangeetkar is built like a private late-night listening lounge wrapped in smoked optical glass. Rather than trapping music inside opaque grey boxes or relying on flat decorative accents, the active track's artwork drives a two-stop chromatic atmosphere across a deep obsidian canvas. Every structural surface—the floating side rail, the unified bottom transport dock, the centered command search bar, and mobile sheets—is crafted as refractive dark glass that absorbs subtle chromatic warmth from the room while maintaining crisp typographic legibility.",
+    "keyCharacteristics": [
+      "Album-art-driven two-stop chromatic atmosphere layered beneath an ultra-blurred artwork veil and deep edge vignette.",
+      "Multi-layered optical liquid glass with directional top-edge specular highlights and grounded offset shadows.",
+      "Single architectural humanist sans (Figtree) paired with tabular Red Hat Mono exclusively for live timers, RTT telemetry, and room codes.",
+      "Unified transport ergonomics on desktop and full-screen immersion on mobile."
+    ],
+    "rules": [
+      { "name": "The Chromatic Glass Rule", "body": "Accent color never sits as raw neon fills across inactive chrome; it enters through translucent 10–12% glass tinting, active playback indicators, and ambient light cast from the artwork.", "section": "colors" },
+      { "name": "The Single-Voice UI Rule", "body": "Display styling comes from scale, weight contrast, and tight tracking (-0.03em to -0.035em), never gradient text fills or decorative eyebrows above headings.", "section": "typography" },
+      { "name": "The Single-Elevation Rule", "body": "Every glass surface declares depth once through its inset specular highlight + grounded offset shadow—never stacking hard borders over glowing outlines.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do keep the timeline scrubber directly integrated with playback controls inside the unified bottom transport dock on desktop and above transport buttons on mobile.",
+      "Do use exponential ease-out curves (cubic-bezier(0.16, 1, 0.3, 1)) for arrivals and honor prefers-reduced-motion.",
+      "Do detect YouTube's HTTP-200 120x90 placeholder thumbnails via naturalWidth <= 120 and fall back to verified track artwork before running ambient color extraction.",
+      "Do tint secondary text from cool foreground white rather than flat gray over chromatic glass."
+    ],
+    "donts": [
+      "Don't add feTurbulence SVG noise overlays, gradient text fills, eyebrow kicker pills above headings, or vertical side-stripe accent bars on cards or toasts.",
+      "Don't use overused reflex fonts (Inter, Geist, Plus Jakarta Sans, Space Grotesk, Instrument Serif) or bounce/elastic easing curves.",
+      "Don't place toasts over the TopBar's right-side controls or split desktop playback controls and the seeker onto separate disconnected panels."
+    ]
+  }
+}

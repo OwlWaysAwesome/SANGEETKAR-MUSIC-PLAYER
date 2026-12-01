@@ -8,10 +8,11 @@ import { useRoomSync } from '../hooks/useRoomSync';
 import TopBar from './room/TopBar';
 import PlayerStage from './room/PlayerStage';
 import PlaybackBar from './room/PlaybackBar';
-import Sidebar from './room/Sidebar';
+import Sidebar, { type SidebarTab } from './room/Sidebar';
 import GuestNameModal from './GuestNameModal';
 
 const RECENT_ROOMS_KEY = 'sangeetkar_recent_rooms';
+const DEFAULT_PALETTE = { primary: '#7c6bf0', secondary: '#3b6ef5' };
 
 function recordRecentRoom(roomId: string) {
   try {
@@ -23,6 +24,44 @@ function recordRecentRoom(roomId: string) {
   } catch {
     // ignore
   }
+}
+
+/**
+ * Derives a moody, contrast-safe two-stop harmonic ambient palette from raw RGB.
+ * Prevents near-black or washed-out covers from flattening the liquid-glass atmosphere.
+ */
+function buildAmbientPalette(r: number, g: number, b: number): { primary: string; secondary: string } {
+  const rn = r / 255;
+  const gn = g / 255;
+  const bn = b / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  const delta = max - min;
+
+  let h = 250;
+  if (delta > 0.01) {
+    if (max === rn) h = ((gn - bn) / delta + (gn < bn ? 6 : 0)) * 60;
+    else if (max === gn) h = ((bn - rn) / delta + 2) * 60;
+    else h = ((rn - gn) / delta + 4) * 60;
+  }
+
+  const lRaw = (max + min) / 2;
+  const sRaw = delta === 0 ? 0 : delta / (1 - Math.abs(2 * lRaw - 1));
+
+  // If artwork is nearly monochrome, fall back to a cool midnight-indigo tint
+  if (sRaw < 0.08) {
+    return { primary: '#6972c9', secondary: '#3a54a8' };
+  }
+
+  const s = Math.round(Math.min(76, Math.max(46, sRaw * 100)));
+  const l = Math.round(Math.min(60, Math.max(46, lRaw * 100)));
+  const h2 = Math.round((h + 34) % 360);
+  const l2 = Math.max(38, l - 8);
+
+  return {
+    primary: `hsl(${Math.round(h)} ${s}% ${l}%)`,
+    secondary: `hsl(${h2} ${Math.max(40, s - 6)}% ${l2}%)`,
+  };
 }
 
 interface RoomProps {
@@ -44,11 +83,14 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
   const [isSidebarOpen, setIsSidebarOpen] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 768 : true
   );
+  const [sidebarTab, setSidebarTab] = useState<SidebarTab>('queue');
   const [showLyrics, setShowLyrics] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [failedThumbVideoId, setFailedThumbVideoId] = useState<string | null>(null);
-  const [extractedColor, setExtractedColor] = useState('#e5a94c');
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const [ambientPalette, setAmbientPalette] = useState(DEFAULT_PALETTE);
+
+  const desktopSearchInputRef = useRef<HTMLInputElement | null>(null);
+  const mobileSearchInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     recordRecentRoom(roomId);
@@ -86,13 +128,13 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
   const thumbnailError = Boolean(sync.videoId && failedThumbVideoId === sync.videoId);
   const thumbnailUrl = sync.videoId
     ? thumbnailError
-      ? `https://img.youtube.com/vi/${sync.videoId}/hqdefault.jpg`
+      ? sync.currentTrack?.thumbnail || `https://img.youtube.com/vi/${sync.videoId}/hqdefault.jpg`
       : `https://img.youtube.com/vi/${sync.videoId}/maxresdefault.jpg`
-    : null;
+    : sync.currentTrack?.thumbnail || null;
 
-  const dominantColor = thumbnailUrl ? extractedColor : '#e5a94c';
+  const activePalette = thumbnailUrl ? ambientPalette : DEFAULT_PALETTE;
 
-  // Tasteful ambient color extraction from album art
+  // Dynamic two-stop ambient chromatic extraction from active album art
   useEffect(() => {
     if (!thumbnailUrl) return;
     const fac = new FastAverageColor();
@@ -100,16 +142,29 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
     fac
       .getColorAsync(thumbnailUrl, { algorithm: 'dominant', crossOrigin: 'anonymous' })
       .then((color) => {
-        if (!cancelled && color?.hex) setExtractedColor(color.hex);
+        if (!cancelled && color?.value) {
+          const [r, g, b] = color.value;
+          setAmbientPalette(buildAmbientPalette(r, g, b));
+        }
       })
       .catch(() => {
-        if (!cancelled) setExtractedColor('#e5a94c');
+        if (!cancelled) setAmbientPalette(DEFAULT_PALETTE);
       });
     return () => {
       cancelled = true;
       fac.destroy();
     };
   }, [thumbnailUrl]);
+
+  const focusSearch = useCallback(() => {
+    if (typeof window !== 'undefined' && window.innerWidth >= 768) {
+      desktopSearchInputRef.current?.focus();
+    } else {
+      setIsSidebarOpen(true);
+      setSidebarTab('queue');
+      setTimeout(() => mobileSearchInputRef.current?.focus(), 100);
+    }
+  }, []);
 
   // Global keyboard shortcuts (Space, Left/Right seek, Up/Down volume, M mute, L lyrics, / or Cmd+K search)
   useEffect(() => {
@@ -123,8 +178,7 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
 
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        setIsSidebarOpen(true);
-        setTimeout(() => searchInputRef.current?.focus(), 60);
+        focusSearch();
         return;
       }
 
@@ -151,19 +205,18 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
         setShowLyrics((v) => !v);
       } else if (e.key === '/') {
         e.preventDefault();
-        setIsSidebarOpen(true);
-        setTimeout(() => searchInputRef.current?.focus(), 60);
+        focusSearch();
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [sync]);
+  }, [sync, focusSearch]);
 
-  const handleCopyInvite = () => {
+  const handleCopyInvite = useCallback(() => {
     navigator.clipboard.writeText(window.location.href);
     showToast('Room invite link copied — send it to friends!', 'success', 2600);
-  };
+  }, [showToast]);
 
   const handleLeaveOrDelete = () => {
     if (sync.isHost) {
@@ -177,135 +230,196 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
     }
   };
 
-  const handleOpenSearch = () => {
+  const handleOpenPeople = () => {
+    setSidebarTab('people');
     setIsSidebarOpen(true);
-    setTimeout(() => searchInputRef.current?.focus(), 80);
+  };
+
+  const handleMobileOpenSheet = (mode: 'search' | 'queue' | 'people') => {
+    if (mode === 'people') {
+      setSidebarTab('people');
+      setIsSidebarOpen(true);
+    } else if (mode === 'search') {
+      setSidebarTab('queue');
+      setIsSidebarOpen(true);
+      setTimeout(() => mobileSearchInputRef.current?.focus(), 120);
+    } else {
+      setSidebarTab('queue');
+      setIsSidebarOpen(true);
+    }
   };
 
   return (
     <div
-      className="h-[100dvh] w-full flex bg-[#0a0a0c] relative overflow-hidden"
-      style={{ '--theme-color': dominantColor } as React.CSSProperties}
+      className="h-[100dvh] w-full flex flex-col bg-[#07070b] relative overflow-hidden"
+      style={
+        {
+          '--ambient-primary': activePalette.primary,
+          '--ambient-secondary': activePalette.secondary,
+        } as React.CSSProperties
+      }
     >
-      <div className="ambient-backdrop" />
-      <div className="surface-grain" />
+      {/* Multi-Layered Chromatic Ambient Atmosphere */}
+      <div className="ambient-stage" aria-hidden="true">
+        {thumbnailUrl && (
+          <div
+            className="ambient-art-veil"
+            style={{ backgroundImage: `url(${thumbnailUrl})` }}
+          />
+        )}
+        <div className="ambient-mesh" />
+        <div className="ambient-vignette" />
+      </div>
 
       {/* Hidden HTML5 audio element managed exclusively by useRoomSync */}
       <audio ref={sync.audioRef} preload="auto" playsInline className="hidden" />
 
-      {/* Main Stage Column */}
-      <main className="flex-1 min-w-0 h-full flex flex-col p-4 sm:p-6 lg:p-8 relative z-10">
-        <TopBar
-          roomId={roomId}
-          isHost={sync.isHost}
-          allowGuestControl={sync.allowGuestControl}
-          listenerCount={sync.users.length}
-          queueCount={sync.queue.length}
-          isSidebarOpen={isSidebarOpen}
-          isBuffering={sync.isBuffering}
-          clockStats={sync.clockStats}
-          driftMs={sync.driftMs}
-          identity={identity}
-          onGoHome={() => {
-            sync.leaveRoom();
-            navigate('/');
-          }}
-          onCopyInvite={handleCopyInvite}
-          onToggleGuestControl={sync.toggleGuestControl}
-          onForceResync={sync.forceResync}
-          onToggleSidebar={() => setIsSidebarOpen((v) => !v)}
-          onOpenProfileModal={() => setShowProfileModal(true)}
-          onLeaveOrDelete={handleLeaveOrDelete}
-        />
-
-        {/* Free-tier server wake-up banner (only visible while backend cold-starts) */}
-        {serverStatus === 'waking' && !sync.clockStats.connected && (
-          <div className="mt-3 mx-auto px-4 py-2 rounded-full studio-surface text-xs text-amber-200/90 flex items-center gap-2 z-20">
-            <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
-            Waking up audio server — usually takes 20–30s on first visit…
-          </div>
-        )}
-
-        <PlayerStage
-          currentTrack={sync.currentTrack}
-          videoId={sync.videoId}
-          thumbnailUrl={thumbnailUrl}
-          onThumbnailError={() => setFailedThumbVideoId(sync.videoId)}
-          isPlaying={sync.isPlaying}
-          isBuffering={sync.isBuffering}
-          autoplayBlocked={sync.autoplayBlocked}
-          roomStatus={sync.roomStatus}
-          canControl={sync.canControl}
-          showLyrics={showLyrics}
-          progress={sync.progress}
-          reactions={reactions}
-          onTogglePlay={sync.togglePlay}
-          onUnlockAudio={sync.unlockAudio}
-          onOpenSearch={handleOpenSearch}
-        />
-
-        <PlaybackBar
-          currentTrack={sync.currentTrack}
-          videoId={sync.videoId}
-          isPlaying={sync.isPlaying}
-          isBuffering={sync.isBuffering}
-          canControl={sync.canControl}
-          progress={sync.progress}
-          duration={sync.duration}
-          bufferedEnd={sync.bufferedEnd}
-          volume={sync.volume}
-          isMuted={sync.isMuted}
-          loopMode={sync.loopMode}
-          isShuffle={sync.isShuffle}
-          showLyrics={showLyrics}
-          canGoPrevious={sync.history.length > 0}
-          canGoNext={Boolean(sync.currentTrack || sync.queue.length > 0)}
-          isUserSeekingRef={sync.isUserSeekingRef}
-          reactionOpen={reactionOpen}
-          setReactionOpen={setReactionOpen}
-          sendReaction={sendReaction}
-          popoverRef={popoverRef}
-          onProgressPreview={sync.setProgress}
-          onSeekCommit={sync.seekTo}
-          onTogglePlay={sync.togglePlay}
-          onPlayPrevious={sync.playPrevious}
-          onPlayNext={sync.playNext}
-          onCycleLoop={sync.cycleLoopMode}
-          onToggleShuffle={sync.toggleShuffle}
-          onToggleLyrics={() => setShowLyrics((v) => !v)}
-          onVolumeChange={sync.setVolume}
-          onToggleMute={sync.toggleMute}
-        />
-      </main>
-
-      {/* Right Rail / Mobile Slide-Over Sidebar */}
-      <Sidebar
-        isOpen={isSidebarOpen}
-        onClose={() => setIsSidebarOpen(false)}
-        searchInputRef={searchInputRef}
+      {/* Top Navigation & Desktop Liquid-Glass Command Search */}
+      <TopBar
+        roomId={roomId}
         isHost={sync.isHost}
         canControl={sync.canControl}
+        allowGuestControl={sync.allowGuestControl}
+        queueCount={sync.queue.length}
+        isSidebarOpen={isSidebarOpen}
+        isBuffering={sync.isBuffering}
+        clockStats={sync.clockStats}
+        driftMs={sync.driftMs}
         identity={identity}
-        discordAuthEnabled={discordAuthEnabled}
-        currentTrack={sync.currentTrack}
-        isPlaying={sync.isPlaying}
-        queue={sync.queue}
-        history={sync.history}
-        users={sync.users}
-        onTogglePlay={sync.togglePlay}
-        onPlayTrack={sync.playTrack}
+        searchInputRef={desktopSearchInputRef}
+        onGoHome={() => {
+          sync.leaveRoom();
+          navigate('/');
+        }}
+        onCopyInvite={handleCopyInvite}
+        onToggleGuestControl={sync.toggleGuestControl}
+        onForceResync={sync.forceResync}
+        onToggleSidebar={() => setIsSidebarOpen((v) => !v)}
+        onOpenProfileModal={() => setShowProfileModal(true)}
+        onLeaveOrDelete={handleLeaveOrDelete}
         onAddToQueue={sync.addToQueue}
         onAddBulkToQueue={sync.addBulkToQueue}
-        onReorderQueue={sync.reorderQueue}
-        onRemoveFromQueue={sync.removeFromQueue}
-        onClearQueue={sync.clearQueue}
-        onKickUser={sync.kickUser}
-        onBanUser={sync.banUser}
-        onLoginDiscord={() => loginWithDiscord(`/room/${roomId}`)}
+        onAfterSearchAction={() => setSidebarTab('queue')}
         onToast={showToast}
       />
 
-      {/* First-time Guest Nickname Modal (never shown again once saved in localStorage) */}
+      {/* Free-tier server wake-up pill (only visible while backend cold-starts) */}
+      {serverStatus === 'waking' && !sync.clockStats.connected && (
+        <div className="relative z-30 mt-1 mx-auto px-4 py-1.5 rounded-full glass-pill text-xs text-amber-200/95 flex items-center gap-2 shrink-0">
+          <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
+          <span>Waking up audio server — usually takes 20–30s on first visit…</span>
+        </div>
+      )}
+
+      {/* Middle Workspace: Main Stage + Floating Right Glass Panel */}
+      <div className="relative z-10 flex-1 min-h-0 w-full flex md:px-6 md:pb-2.5 md:pt-1 md:gap-5 overflow-hidden">
+        <main className="flex-1 min-w-0 h-full flex flex-col">
+          <PlayerStage
+            currentTrack={sync.currentTrack}
+            videoId={sync.videoId}
+            thumbnailUrl={thumbnailUrl}
+            onThumbnailError={() => setFailedThumbVideoId(sync.videoId)}
+            isPlaying={sync.isPlaying}
+            isBuffering={sync.isBuffering}
+            autoplayBlocked={sync.autoplayBlocked}
+            roomStatus={sync.roomStatus}
+            canControl={sync.canControl}
+            showLyrics={showLyrics}
+            progress={sync.progress}
+            users={sync.users}
+            reactions={reactions}
+            reactionOpen={reactionOpen}
+            setReactionOpen={setReactionOpen}
+            sendReaction={sendReaction}
+            popoverRef={popoverRef}
+            onTogglePlay={sync.togglePlay}
+            onUnlockAudio={sync.unlockAudio}
+            onOpenSearch={focusSearch}
+            onToggleLyrics={() => setShowLyrics((v) => !v)}
+            onOpenPeople={handleOpenPeople}
+            onCopyInvite={handleCopyInvite}
+            onSeek={sync.seekTo}
+          />
+        </main>
+
+        <Sidebar
+          isOpen={isSidebarOpen}
+          activeTab={sidebarTab}
+          onTabChange={setSidebarTab}
+          onClose={() => setIsSidebarOpen(false)}
+          mobileSearchInputRef={mobileSearchInputRef}
+          isHost={sync.isHost}
+          canControl={sync.canControl}
+          identity={identity}
+          discordAuthEnabled={discordAuthEnabled}
+          currentTrack={sync.currentTrack}
+          isPlaying={sync.isPlaying}
+          progress={sync.progress}
+          duration={sync.duration}
+          showStageLyrics={showLyrics}
+          queue={sync.queue}
+          history={sync.history}
+          users={sync.users}
+          onTogglePlay={sync.togglePlay}
+          onPlayTrack={sync.playTrack}
+          onAddToQueue={sync.addToQueue}
+          onAddBulkToQueue={sync.addBulkToQueue}
+          onReorderQueue={sync.reorderQueue}
+          onRemoveFromQueue={sync.removeFromQueue}
+          onClearQueue={sync.clearQueue}
+          onKickUser={sync.kickUser}
+          onBanUser={sync.banUser}
+          onLoginDiscord={() => loginWithDiscord(`/room/${roomId}`)}
+          onCopyInvite={handleCopyInvite}
+          onSeek={sync.seekTo}
+          onToggleStageLyrics={() => setShowLyrics((v) => !v)}
+          onToast={showToast}
+        />
+      </div>
+
+      {/* Unified Anchored Bottom Transport Dock (Desktop) & Integrated Mobile Controls */}
+      <PlaybackBar
+        currentTrack={sync.currentTrack}
+        videoId={sync.videoId}
+        thumbnailUrl={thumbnailUrl}
+        isPlaying={sync.isPlaying}
+        isBuffering={sync.isBuffering}
+        canControl={sync.canControl}
+        progress={sync.progress}
+        duration={sync.duration}
+        bufferedEnd={sync.bufferedEnd}
+        volume={sync.volume}
+        isMuted={sync.isMuted}
+        loopMode={sync.loopMode}
+        isShuffle={sync.isShuffle}
+        showLyrics={showLyrics}
+        isSidebarOpen={isSidebarOpen}
+        queueCount={sync.queue.length}
+        listenerCount={sync.users.length}
+        clockStats={sync.clockStats}
+        canGoPrevious={sync.history.length > 0}
+        canGoNext={Boolean(sync.currentTrack || sync.queue.length > 0)}
+        isUserSeekingRef={sync.isUserSeekingRef}
+        reactionOpen={reactionOpen}
+        setReactionOpen={setReactionOpen}
+        sendReaction={sendReaction}
+        popoverRef={popoverRef}
+        onProgressPreview={sync.setProgress}
+        onSeekCommit={sync.seekTo}
+        onTogglePlay={sync.togglePlay}
+        onPlayPrevious={sync.playPrevious}
+        onPlayNext={sync.playNext}
+        onCycleLoop={sync.cycleLoopMode}
+        onToggleShuffle={sync.toggleShuffle}
+        onToggleLyrics={() => setShowLyrics((v) => !v)}
+        onToggleSidebar={() => setIsSidebarOpen((v) => !v)}
+        onVolumeChange={sync.setVolume}
+        onToggleMute={sync.toggleMute}
+        onForceResync={sync.forceResync}
+        onMobileOpenSheet={handleMobileOpenSheet}
+      />
+
+      {/* First-time Guest Nickname Modal */}
       {needsNickname && (
         <GuestNameModal
           title="Pick a nickname to join"

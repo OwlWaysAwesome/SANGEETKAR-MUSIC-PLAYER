@@ -25,6 +25,7 @@ RUN npm run build
 ENV DATABASE_URL="file:./dev.db"
 ENV NODE_ENV="production"
 ENV PORT="3001"
+ENV NODE_OPTIONS="--max-http-header-size=131072"
 
 # Ensure SQLite tables exist if running without Turso
 RUN npx prisma db push --skip-generate || true

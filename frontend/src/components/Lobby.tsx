@@ -1,9 +1,19 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, Clock, Loader2, LogOut, Pencil, Plus } from 'lucide-react';
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Clock,
+  Loader2,
+  LogOut,
+  Pencil,
+  Plus,
+  Radio,
+} from 'lucide-react';
 import { BACKEND_URL } from '../config';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from './Toast';
+import BrandMark from './BrandMark';
 import GuestNameModal from './GuestNameModal';
 
 const RECENT_ROOMS_KEY = 'sangeetkar_recent_rooms';
@@ -83,40 +93,48 @@ const Lobby: React.FC = () => {
   };
 
   return (
-    <div className="min-h-[100dvh] w-full flex flex-col bg-[#0a0a0c] relative overflow-hidden">
-      <div className="ambient-backdrop" />
-      <div className="surface-grain" />
+    <div className="h-[100dvh] w-full flex flex-col bg-[#07070b] relative overflow-y-auto thin-scroll">
+      {/* Nocturnal Ambient Atmosphere */}
+      <div className="ambient-stage" aria-hidden="true">
+        <div className="ambient-mesh" />
+        <div className="ambient-vignette" />
+      </div>
 
-      {/* Minimal Top Navigation */}
-      <header className="relative z-10 w-full max-w-5xl mx-auto px-5 sm:px-8 pt-6 flex items-center justify-between">
-        <span className="font-display text-2xl tracking-wide text-[#f4f1ea]">Sangeetkar</span>
-
+      {/* Floating Minimal Top Bar */}
+      <header className="relative z-10 w-full max-w-5xl mx-auto px-5 sm:px-8 pt-6 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2.5">
+          <BrandMark className="w-8 h-8" />
+          <span className="text-[16px] font-semibold tracking-[-0.02em] text-[#f5f6fa]">
+            Sangeetkar
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2">
           {identity && (
             <button
               type="button"
               onClick={() => setShowProfileModal(true)}
-              className="flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full studio-surface hover:bg-white/[0.09] transition-colors"
+              className="glass-pill flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full cursor-pointer"
               title="Change display name"
             >
               {identity.avatar ? (
                 <img
                   src={identity.avatar}
                   alt={identity.username}
-                  className="w-6 h-6 rounded-full object-cover"
+                  className="w-6 h-6 rounded-full object-cover ring-1 ring-white/15"
                 />
               ) : (
                 <span
-                  className="w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-semibold text-white"
+                  className="w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-semibold text-white ring-1 ring-white/20"
                   style={{ backgroundColor: identity.avatarColor }}
                 >
                   {identity.username.slice(0, 1).toUpperCase()}
                 </span>
               )}
-              <span className="text-xs font-medium text-white/85 max-w-[120px] truncate">
+              <span className="text-xs font-medium text-white/90 max-w-[120px] truncate">
                 {identity.username}
               </span>
-              <Pencil className="w-3 h-3 text-white/35" />
+              <Pencil className="w-3 h-3 text-white/40" />
             </button>
           )}
 
@@ -124,8 +142,9 @@ const Lobby: React.FC = () => {
             <button
               type="button"
               onClick={logout}
-              className="p-2 rounded-full studio-surface text-white/50 hover:text-white transition-colors"
+              className="glass-pill w-8 h-8 rounded-full flex items-center justify-center text-white/60 hover:text-white cursor-pointer"
               title="Sign out of Discord"
+              aria-label="Sign out of Discord"
             >
               <LogOut className="w-3.5 h-3.5" />
             </button>
@@ -134,7 +153,7 @@ const Lobby: React.FC = () => {
               <button
                 type="button"
                 onClick={() => loginWithDiscord('/')}
-                className="px-3.5 py-1.5 rounded-full studio-surface hover:bg-white/[0.09] text-xs font-medium text-white/75 hover:text-white transition-colors"
+                className="glass-pill px-3.5 py-1.5 rounded-full text-xs font-medium text-white/85 hover:text-white cursor-pointer"
               >
                 Discord Sign In
               </button>
@@ -143,46 +162,45 @@ const Lobby: React.FC = () => {
         </div>
       </header>
 
-      {/* Main Centered Stage */}
+      {/* Main Centered Listening Console */}
       <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-5 py-10">
-        <div className="w-full max-w-[440px]">
-          {/* Editorial Headline */}
+        <div className="w-full max-w-[460px] flex flex-col items-center">
           <div className="text-center mb-8">
-            <h1 className="font-display text-5xl sm:text-6xl text-[#f4f1ea] leading-[1.05] tracking-tight">
+            <h1 className="text-[42px] sm:text-[54px] font-semibold text-[#f5f6fa] leading-[1.04] tracking-[-0.035em] text-balance">
               Listen together,
               <br />
-              <span className="italic text-[#e5a94c]">miles apart.</span>
+              <span className="text-white/55 font-normal">in real time.</span>
             </h1>
-            <p className="text-sm text-[#9a9790] mt-3.5 max-w-xs mx-auto leading-relaxed">
-              Ad-free synchronized listening rooms. Everyone can scrub, queue, and vibe — no subscription required.
+            <p className="text-sm sm:text-[15px] text-[var(--ink-secondary)] mt-4 max-w-[360px] mx-auto leading-relaxed">
+              Ad-free synchronized listening rooms. Share one link and scrub, queue, and react together from anywhere.
             </p>
           </div>
 
-          {/* Primary Action Card */}
-          <div className="studio-panel rounded-2xl p-6 sm:p-7 shadow-[0_24px_80px_rgba(0,0,0,0.55)] flex flex-col gap-5">
+          {/* Sculpted Liquid-Glass Action Console */}
+          <div className="w-full glass-panel rounded-[26px] p-6 sm:p-7 flex flex-col gap-5">
             <button
               type="button"
               onClick={createRoom}
               disabled={isCreating || needsNickname}
-              className="w-full py-3.5 px-5 rounded-xl bg-[#f4f1ea] text-[#0a0a0c] font-semibold text-sm flex items-center justify-center gap-2 hover:bg-white active:scale-[0.99] transition-all disabled:opacity-50"
+              className="glass-cta w-full py-3.5 px-5 rounded-2xl font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
             >
               {isCreating ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Creating room…</span>
+                  <span>Opening room…</span>
                 </>
               ) : (
                 <>
-                  <Plus className="w-4 h-4" />
+                  <Plus className="w-4 h-4" strokeWidth={2.3} />
                   <span>Start a Listening Room</span>
                 </>
               )}
             </button>
 
             <div className="flex items-center gap-3">
-              <div className="h-px bg-white/8 flex-1" />
-              <span className="text-[11px] uppercase tracking-widest text-white/35">or join</span>
-              <div className="h-px bg-white/8 flex-1" />
+              <div className="h-px bg-white/[0.08] flex-1" />
+              <span className="text-[11px] font-medium text-[var(--ink-tertiary)]">or join a room</span>
+              <div className="h-px bg-white/[0.08] flex-1" />
             </div>
 
             <form
@@ -190,41 +208,46 @@ const Lobby: React.FC = () => {
                 e.preventDefault();
                 joinRoom(roomInput);
               }}
-              className="relative"
+              className="glass-input rounded-2xl p-1.5 pl-4 flex items-center gap-2"
             >
               <input
                 type="text"
                 value={roomInput}
                 onChange={(e) => setRoomInput(e.target.value)}
                 placeholder="Paste room code or invite link"
-                className="w-full bg-white/[0.04] border border-white/10 rounded-xl py-3 pl-4 pr-12 text-sm text-[#f4f1ea] placeholder:text-white/35 focus:outline-none focus:border-[#e5a94c]/60 focus:bg-white/[0.06] transition-all"
+                aria-label="Room code or invite link"
+                className="flex-1 min-w-0 bg-transparent py-2 text-sm text-[#f5f6fa] placeholder:text-white/40 focus:outline-none"
               />
               <button
                 type="submit"
                 disabled={!roomInput.trim()}
                 aria-label="Join room"
-                className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg bg-white/10 hover:bg-[#f4f1ea] hover:text-[#0a0a0c] text-white/80 flex items-center justify-center transition-colors disabled:opacity-30"
+                className={`tactile-icon w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-all cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed ${
+                  roomInput.trim()
+                    ? 'bg-white text-[#090a10] hover:brightness-105'
+                    : 'bg-white/[0.08] text-white/70'
+                }`}
               >
                 <ArrowRight className="w-4 h-4" />
               </button>
             </form>
 
-            {/* Recent Rooms Quick Rejoin */}
             {recentRooms.length > 0 && (
-              <div className="pt-1 border-t border-white/[0.06]">
-                <div className="flex items-center gap-1.5 text-[11px] text-white/40 mb-2">
+              <div className="pt-3 border-t border-white/[0.08]">
+                <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--ink-tertiary)] mb-2.5">
                   <Clock className="w-3 h-3" />
                   <span>Recent rooms</span>
                 </div>
-                <div className="flex flex-wrap gap-1.5">
+                <div className="flex flex-wrap gap-2">
                   {recentRooms.map((code) => (
                     <button
                       key={code}
                       type="button"
                       onClick={() => navigate(`/room/${code}`)}
-                      className="px-2.5 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.07] font-mono-num text-[11px] uppercase tracking-wider text-white/75 hover:text-white transition-colors"
+                      className="group glass-pill px-3 py-1.5 rounded-full font-mono-num text-[11px] uppercase tracking-wider text-white/85 hover:text-white flex items-center gap-1 cursor-pointer"
                     >
-                      {code}
+                      <span>{code}</span>
+                      <ArrowUpRight className="w-3 h-3 text-white/45 group-hover:text-white transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
                     </button>
                   ))}
                 </div>
@@ -232,16 +255,26 @@ const Lobby: React.FC = () => {
             )}
           </div>
 
-          {/* Subtle Free-Tier Server Wake Indicator */}
+          {/* Subtle Server Status */}
           {serverStatus === 'waking' && (
-            <p className="text-center text-xs text-amber-200/75 mt-5">
-              Waking up free audio server in the background…
-            </p>
+            <div className="mt-5 glass-pill px-3.5 py-1.5 rounded-full flex items-center gap-2 text-xs text-amber-200/90">
+              <Radio className="w-3.5 h-3.5 animate-pulse text-amber-300" />
+              <span>Waking audio server in the background…</span>
+            </div>
           )}
         </div>
       </main>
 
-      {/* One-time Guest Nickname Modal (only shown on very first visit) */}
+      {/* Quiet Capability Footer */}
+      <footer className="relative z-10 w-full max-w-5xl mx-auto px-5 sm:px-8 pb-6 pt-2 flex flex-col sm:flex-row items-center justify-center gap-x-5 gap-y-1.5 text-xs text-[var(--ink-tertiary)] shrink-0">
+        <span>Clock-synced playback</span>
+        <span aria-hidden="true" className="hidden sm:inline text-white/25">·</span>
+        <span>YouTube, Spotify &amp; Apple Music links</span>
+        <span aria-hidden="true" className="hidden sm:inline text-white/25">·</span>
+        <span>Synced lyrics &amp; live reactions</span>
+      </footer>
+
+      {/* One-time Guest Nickname Modal */}
       {needsNickname && (
         <GuestNameModal
           title="Choose a nickname"

@@ -27,15 +27,83 @@ export interface ParsedPlaylist {
 
 const MAX_TRACKS = 100;
 
-export async function resolveTrackJIT(query: string, trackObj: any): Promise<any> {
+let sharedInnertubePromise: Promise<Innertube> | null = null;
+
+export async function getSharedInnertube(): Promise<Innertube> {
+  if (!sharedInnertubePromise) {
+    sharedInnertubePromise = Innertube.create().catch((err) => {
+      sharedInnertubePromise = null;
+      throw err;
+    });
+  }
+  return sharedInnertubePromise;
+}
+
+function formatDurationSeconds(seconds?: number): string | undefined {
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds <= 0) return undefined;
+  const total = Math.floor(seconds);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+/**
+ * Multi-tier YouTube search (yt-search primary + Innertube fallback).
+ */
+export async function searchYouTubeTracks(query: string, limit = 8): Promise<ResolvedTrack[]> {
+  // Primary: yt-search
   try {
     const r = await ytSearch(query);
-    if (r.videos && r.videos.length > 0) {
-      const v = r.videos[0];
+    if (r?.videos?.length > 0) {
+      return r.videos.slice(0, limit).map((v) => ({
+        videoId: v.videoId,
+        title: v.title,
+        author: v.author?.name || 'YouTube',
+        thumbnail: v.thumbnail || `https://img.youtube.com/vi/${v.videoId}/hqdefault.jpg`,
+        duration: typeof v.seconds === 'number' ? v.seconds : undefined,
+        durationText: v.timestamp || formatDurationSeconds(v.seconds),
+      }));
+    }
+  } catch (err: any) {
+    console.warn('[Search] yt-search failed, falling back to Innertube:', err?.message || err);
+  }
+
+  // Fallback: youtubei.js Innertube
+  const yt = await getSharedInnertube();
+  const s = await yt.search(query, { type: 'video' });
+  const items: any[] = Array.isArray((s as any).videos) ? (s as any).videos : [];
+  return items
+    .filter((v) => Boolean(v?.id))
+    .slice(0, limit)
+    .map((v) => {
+      const durationSec =
+        typeof v.duration?.seconds === 'number' ? v.duration.seconds : undefined;
+      return {
+        videoId: String(v.id),
+        title: v.title?.toString?.() || v.title?.text || 'Untitled Track',
+        author: v.author?.name || 'YouTube',
+        thumbnail:
+          v.best_thumbnail?.url ||
+          v.thumbnails?.[0]?.url ||
+          `https://img.youtube.com/vi/${v.id}/hqdefault.jpg`,
+        duration: durationSec,
+        durationText: v.duration?.text || formatDurationSeconds(durationSec),
+      };
+    });
+}
+
+export async function resolveTrackJIT(query: string, trackObj: any): Promise<any> {
+  try {
+    const results = await searchYouTubeTracks(query, 1);
+    if (results.length > 0) {
+      const v = results[0];
       trackObj.videoId = v.videoId;
-      trackObj.thumbnail = trackObj.thumbnail || v.thumbnail || `https://img.youtube.com/vi/${v.videoId}/hqdefault.jpg`;
-      if (typeof v.seconds === 'number') trackObj.duration = v.seconds;
-      if (v.timestamp) trackObj.durationText = v.timestamp;
+      trackObj.thumbnail =
+        trackObj.thumbnail || v.thumbnail || `https://img.youtube.com/vi/${v.videoId}/hqdefault.jpg`;
+      if (typeof v.duration === 'number') trackObj.duration = v.duration;
+      if (v.durationText) trackObj.durationText = v.durationText;
     }
   } catch (e) {
     console.error('[Importer] Failed JIT resolve:', query, e);
@@ -43,7 +111,26 @@ export async function resolveTrackJIT(query: string, trackObj: any): Promise<any
   return trackObj;
 }
 
-export async function parseSpotify(url: string): Promise<ParsedPlaylist> {
+async function resolveShortRedirect(url: string): Promise<string> {
+  try {
+    const res = await axios.get(url, {
+      maxRedirects: 5,
+      timeout: 8000,
+      validateStatus: (s) => s >= 200 && s < 400,
+    });
+    const finalUrl = (res.request as any)?.res?.responseUrl;
+    return typeof finalUrl === 'string' && finalUrl.startsWith('http') ? finalUrl : url;
+  } catch {
+    return url;
+  }
+}
+
+export async function parseSpotify(rawUrl: string): Promise<ParsedPlaylist> {
+  const url =
+    rawUrl.includes('spotify.link') || rawUrl.includes('spoti.fi')
+      ? await resolveShortRedirect(rawUrl)
+      : rawUrl;
+
   const preview = await getPreview(url);
   const playlistTitle = preview.title || 'Spotify Playlist';
   const playlistImage = preview.image || '';
@@ -73,7 +160,13 @@ export async function parseSpotify(url: string): Promise<ParsedPlaylist> {
 }
 
 export async function parseAppleMusic(url: string): Promise<ParsedPlaylist> {
-  const res = await axios.get(url, { timeout: 12000 });
+  const res = await axios.get(url, {
+    timeout: 12000,
+    headers: {
+      'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+    },
+  });
   const $ = cheerio.load(res.data);
   let playlistTitle = $('title').text() || 'Apple Music Playlist';
   playlistTitle = playlistTitle.replace(/[-–]\s*Apple Music/i, '').trim();
@@ -123,15 +216,84 @@ export async function parseAppleMusic(url: string): Promise<ParsedPlaylist> {
 }
 
 function extractYouTubeVideoId(urlObj: URL): string | null {
-  if (urlObj.hostname === 'youtu.be') {
+  if (urlObj.hostname === 'youtu.be' || urlObj.hostname === 'www.youtu.be') {
     const id = urlObj.pathname.replace(/^\//, '').split('/')[0];
     return /^[a-zA-Z0-9_-]{11}$/.test(id) ? id : null;
   }
   const v = urlObj.searchParams.get('v');
   if (v && /^[a-zA-Z0-9_-]{11}$/.test(v)) return v;
 
-  const match = urlObj.pathname.match(/^\/(?:shorts|embed|live)\/([a-zA-Z0-9_-]{11})/);
+  const match = urlObj.pathname.match(/^\/(?:shorts|embed|live|v)\/([a-zA-Z0-9_-]{11})/);
   return match ? match[1] : null;
+}
+
+async function resolveSingleYouTubeVideo(videoId: string): Promise<ParsedPlaylist> {
+  // Tier 1: yt-search by videoId
+  try {
+    const info = await ytSearch({ videoId });
+    if (info?.title) {
+      return {
+        title: info.title,
+        tracks: [
+          {
+            videoId,
+            title: info.title,
+            author: info.author?.name || 'YouTube',
+            thumbnail: info.thumbnail || `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`,
+            duration: typeof info.seconds === 'number' ? info.seconds : undefined,
+            durationText: info.timestamp || formatDurationSeconds(info.seconds),
+          },
+        ],
+      };
+    }
+  } catch (err: any) {
+    console.warn('[Importer] yt-search video lookup failed, trying Innertube:', err?.message || err);
+  }
+
+  // Tier 2: Innertube getBasicInfo
+  try {
+    const yt = await getSharedInnertube();
+    const info = await yt.getBasicInfo(videoId);
+    const basic = info.basic_info;
+    if (basic?.title) {
+      const duration = typeof basic.duration === 'number' ? basic.duration : undefined;
+      return {
+        title: basic.title,
+        tracks: [
+          {
+            videoId,
+            title: basic.title,
+            author: basic.author || 'YouTube',
+            thumbnail:
+              basic.thumbnail?.[0]?.url || `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`,
+            duration,
+            durationText: formatDurationSeconds(duration),
+          },
+        ],
+      };
+    }
+  } catch (err: any) {
+    console.warn('[Importer] Innertube video lookup failed, trying oEmbed:', err?.message || err);
+  }
+
+  // Tier 3: YouTube oEmbed (fast, never rate-limited)
+  const oembed = await axios.get(
+    `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`)}&format=json`,
+    { timeout: 8000 }
+  );
+  const title = oembed.data?.title || 'YouTube Track';
+  const author = oembed.data?.author_name || 'YouTube';
+  return {
+    title,
+    tracks: [
+      {
+        videoId,
+        title,
+        author,
+        thumbnail: oembed.data?.thumbnail_url || `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`,
+      },
+    ],
+  };
 }
 
 export async function parseYouTube(rawUrl: string): Promise<ParsedPlaylist> {
@@ -140,78 +302,83 @@ export async function parseYouTube(rawUrl: string): Promise<ParsedPlaylist> {
   const listId = urlObj.searchParams.get('list');
   const singleVideoId = extractYouTubeVideoId(urlObj);
 
-  // Support pasting a single YouTube / YouTube Music song link!
-  if (!listId && singleVideoId) {
-    const info = await ytSearch({ videoId: singleVideoId });
-    return {
-      title: info.title || 'YouTube Track',
-      tracks: [
-        {
-          videoId: singleVideoId,
-          title: info.title || 'Unknown Title',
-          author: info.author?.name || 'YouTube',
-          thumbnail: info.thumbnail || `https://img.youtube.com/vi/${singleVideoId}/hqdefault.jpg`,
-          duration: typeof info.seconds === 'number' ? info.seconds : undefined,
-          durationText: info.timestamp,
-        },
-      ],
-    };
+  // Single YouTube / YouTube Music song link (or radio mix RD* where user pasted a track URL)
+  if ((!listId || (listId.startsWith('RD') && singleVideoId)) && singleVideoId) {
+    return resolveSingleYouTubeVideo(singleVideoId);
   }
 
   if (!listId) {
     throw new Error('Invalid YouTube URL — provide a video or playlist link');
   }
 
-  const yt = await Innertube.create();
-  const isMusic = urlObj.hostname === 'music.youtube.com';
-  let playlist;
   try {
-    playlist = isMusic ? await yt.music.getPlaylist(listId) : await yt.getPlaylist(listId);
-  } catch (e) {
-    console.warn('[Importer] Falling back to standard yt.getPlaylist', e);
-    playlist = await yt.getPlaylist(listId);
-  }
-
-  const p = playlist as any;
-  const playlistTitle = p.info?.title || p.header?.title?.text || p.title || 'YouTube Playlist';
-  const limit = Math.min(p.items?.length || 0, MAX_TRACKS);
-  const resolved: ResolvedTrack[] = [];
-
-  for (let i = 0; i < limit; i++) {
+    const yt = await getSharedInnertube();
+    const isMusic = urlObj.hostname === 'music.youtube.com';
+    let playlist;
     try {
-      const item = p.items[i] as any;
-      if (item?.id) {
-        const title = item.title?.text || item.title || item.name || 'Unknown Title';
-        const author =
-          item.author?.name ||
-          item.author ||
-          item.authors?.[0]?.name ||
-          item.artists?.[0]?.name ||
-          'Unknown Artist';
-
-        resolved.push({
-          videoId: item.id,
-          title: typeof title === 'string' ? title : String(title),
-          author: typeof author === 'string' ? author : String(author),
-          thumbnail: item.thumbnails?.[0]?.url || `https://img.youtube.com/vi/${item.id}/hqdefault.jpg`,
-          duration: typeof item.duration?.seconds === 'number' ? item.duration.seconds : undefined,
-          durationText: item.duration?.text,
-        });
-      }
-    } catch (err) {
-      console.error('[Importer] Skipping playlist item due to parse error:', err);
+      playlist = isMusic ? await yt.music.getPlaylist(listId) : await yt.getPlaylist(listId);
+    } catch (e) {
+      console.warn('[Importer] Falling back to standard yt.getPlaylist', e);
+      playlist = await yt.getPlaylist(listId);
     }
-  }
 
-  return {
-    title: playlistTitle,
-    tracks: resolved,
-  };
+    const p = playlist as any;
+    const playlistTitle = p.info?.title || p.header?.title?.text || p.title || 'YouTube Playlist';
+    const limit = Math.min(p.items?.length || 0, MAX_TRACKS);
+    const resolved: ResolvedTrack[] = [];
+
+    for (let i = 0; i < limit; i++) {
+      try {
+        const item = p.items[i] as any;
+        if (item?.id) {
+          const title = item.title?.text || item.title || item.name || 'Unknown Title';
+          const author =
+            item.author?.name ||
+            item.author ||
+            item.authors?.[0]?.name ||
+            item.artists?.[0]?.name ||
+            'Unknown Artist';
+
+          resolved.push({
+            videoId: item.id,
+            title: typeof title === 'string' ? title : String(title),
+            author: typeof author === 'string' ? author : String(author),
+            thumbnail:
+              item.thumbnails?.[0]?.url || `https://img.youtube.com/vi/${item.id}/hqdefault.jpg`,
+            duration: typeof item.duration?.seconds === 'number' ? item.duration.seconds : undefined,
+            durationText: item.duration?.text,
+          });
+        }
+      } catch (err) {
+        console.error('[Importer] Skipping playlist item due to parse error:', err);
+      }
+    }
+
+    if (resolved.length === 0 && singleVideoId) {
+      return resolveSingleYouTubeVideo(singleVideoId);
+    }
+
+    return {
+      title: playlistTitle,
+      tracks: resolved,
+    };
+  } catch (playlistErr) {
+    // If playlist fetch fails (e.g., private/mix list) but URL also has a video ID, import that track
+    if (singleVideoId) {
+      console.warn('[Importer] Playlist fetch failed, falling back to single video:', singleVideoId);
+      return resolveSingleYouTubeVideo(singleVideoId);
+    }
+    throw playlistErr;
+  }
 }
 
 export async function parseAnyUrl(url: string): Promise<ParsedPlaylist> {
   const normalized = url.trim();
-  if (normalized.includes('spotify.com')) {
+  if (
+    normalized.includes('spotify.com') ||
+    normalized.includes('spotify.link') ||
+    normalized.includes('spoti.fi')
+  ) {
     return parseSpotify(normalized);
   }
   if (normalized.includes('music.apple.com') || normalized.includes('apple.com')) {

@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef, useCallback, useMemo } from 'react';
+import { Maximize2, Minimize2, Music2 } from 'lucide-react';
 import { BACKEND_URL } from '../config';
 
 interface LyricLine {
@@ -9,6 +10,11 @@ interface LyricLine {
 interface LyricsPanelProps {
   currentTrack: { title: string; author: string; videoId: string } | null;
   progress: number;
+  variant?: 'stage' | 'panel';
+  canControl?: boolean;
+  onSeek?: (seconds: number) => void;
+  onToggleExpand?: () => void;
+  isExpanded?: boolean;
 }
 
 type LyricsState = 'idle' | 'loading' | 'found' | 'not_found' | 'error';
@@ -41,19 +47,38 @@ const cleanTitle = (title: string): string => {
     .trim();
 };
 
-const LyricsPanel: React.FC<LyricsPanelProps> = ({ currentTrack, progress }) => {
+function formatLyricTimestamp(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+const LyricsPanel: React.FC<LyricsPanelProps> = ({
+  currentTrack,
+  progress,
+  variant = 'stage',
+  canControl = false,
+  onSeek,
+  onToggleExpand,
+  isExpanded = false,
+}) => {
   const [state, setState] = useState<LyricsState>('idle');
   const [syncedLyrics, setSyncedLyrics] = useState<LyricLine[]>([]);
   const [plainLyrics, setPlainLyrics] = useState<string>('');
   const containerRef = useRef<HTMLDivElement>(null);
-  const lineRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+  const lineRefs = useRef<Map<number, HTMLElement>>(new Map());
 
   const trackVideoId = currentTrack?.videoId || null;
   const trackTitle = currentTrack?.title || '';
   const trackAuthor = currentTrack?.author || '';
 
   useEffect(() => {
-    if (!trackVideoId || !trackTitle) return;
+    if (!trackVideoId || !trackTitle) {
+      setState('idle');
+      setSyncedLyrics([]);
+      setPlainLyrics('');
+      return;
+    }
 
     let cancelled = false;
     const controller = new AbortController();
@@ -98,8 +123,8 @@ const LyricsPanel: React.FC<LyricsPanelProps> = ({ currentTrack, progress }) => 
         }
 
         setState('not_found');
-      } catch (e: any) {
-        if (!cancelled && e?.name !== 'AbortError') {
+      } catch (e: unknown) {
+        if (!cancelled && !(e instanceof Error && e.name === 'AbortError')) {
           setState('error');
         }
       }
@@ -130,85 +155,160 @@ const LyricsPanel: React.FC<LyricsPanelProps> = ({ currentTrack, progress }) => 
     }
   }, [activeLine]);
 
-  const setLineRef = useCallback((index: number, el: HTMLDivElement | null) => {
+  const setLineRef = useCallback((index: number, el: HTMLElement | null) => {
     if (el) lineRefs.current.set(index, el);
     else lineRefs.current.delete(index);
   }, []);
 
+  const isStage = variant === 'stage';
+
   if (!trackVideoId || state === 'idle') {
     return (
-      <div className="h-full flex flex-col items-center justify-center text-center text-white/35 text-sm px-6">
-        <p>Play a track to see synced lyrics</p>
+      <div className="h-full flex flex-col items-center justify-center text-center px-6 gap-2.5">
+        <div className="w-11 h-11 rounded-2xl glass-pill flex items-center justify-center text-white/45">
+          <Music2 className="w-5 h-5" strokeWidth={1.6} />
+        </div>
+        <p className="text-sm font-medium text-[var(--ink-secondary)]">No track playing</p>
+        <p className="text-xs text-[var(--ink-tertiary)] max-w-[220px] leading-relaxed">
+          Start any song to follow along with live synced lyrics.
+        </p>
       </div>
     );
   }
 
   if (state === 'loading') {
     return (
-      <div className="h-full flex flex-col items-center justify-center text-center text-white/45 text-sm gap-3">
-        <div className="w-5 h-5 border-2 border-white/20 border-t-[#e5a94c] rounded-full animate-spin" />
-        <p>Finding lyrics…</p>
+      <div className="h-full flex flex-col justify-center gap-4 px-6 sm:px-8" aria-label="Loading lyrics">
+        {[68, 86, 54, 78, 62, 48].map((w, i) => (
+          <div
+            key={i}
+            className={`skeleton-shimmer rounded-full ${isStage ? 'h-6' : 'h-4'}`}
+            style={{ width: `${w}%`, opacity: 1 - i * 0.1 }}
+          />
+        ))}
       </div>
     );
   }
 
   if (state === 'not_found') {
     return (
-      <div className="h-full flex flex-col items-center justify-center text-center text-white/40 text-sm px-6 gap-1.5">
-        <p className="font-medium text-white/60">No lyrics found</p>
-        <p className="text-xs text-white/30 truncate max-w-full">{trackTitle}</p>
+      <div className="h-full flex flex-col items-center justify-center text-center px-6 gap-2">
+        <p className="text-sm font-medium text-[var(--ink-secondary)]">No lyrics available</p>
+        <p className="text-xs text-[var(--ink-tertiary)] truncate max-w-[240px]">{trackTitle}</p>
       </div>
     );
   }
 
   if (state === 'error') {
     return (
-      <div className="h-full flex flex-col items-center justify-center text-center text-red-300/70 text-sm px-6">
-        <p>Could not load lyrics right now</p>
-      </div>
-    );
-  }
-
-  if (syncedLyrics.length > 0) {
-    return (
-      <div
-        ref={containerRef}
-        className="lyrics-container flex flex-col px-6 py-6 overflow-y-auto h-full thin-scroll"
-      >
-        <div className="min-h-[28%]" />
-        {syncedLyrics.map((line, i) => (
-          <div
-            key={i}
-            ref={(el) => setLineRef(i, el)}
-            className={`lyrics-line py-2 leading-snug ${
-              i === activeLine
-                ? 'text-[#f4f1ea] text-lg sm:text-xl font-semibold scale-[1.02]'
-                : i < activeLine
-                ? 'text-white/25 text-[15px]'
-                : 'text-white/45 text-[15px]'
-            }`}
-          >
-            {line.text}
-          </div>
-        ))}
-        <div className="min-h-[38%]" />
+      <div className="h-full flex flex-col items-center justify-center text-center px-6 gap-1.5">
+        <p className="text-sm font-medium text-rose-300/90">Couldn&apos;t load lyrics</p>
+        <p className="text-xs text-[var(--ink-tertiary)]">Playback stays unaffected.</p>
       </div>
     );
   }
 
   return (
-    <div
-      ref={containerRef}
-      className="lyrics-container flex flex-col px-6 py-6 overflow-y-auto h-full thin-scroll"
-    >
-      {plainLyrics.split('\n').map((line, i) => (
-        <p
-          key={i}
-          className={`py-1 text-white/65 text-sm leading-relaxed ${line.trim() === '' ? 'h-3' : ''}`}
+    <div className="relative h-full flex flex-col min-h-0">
+      {onToggleExpand && (
+        <div className="flex items-center justify-between px-4 pt-3 pb-1 shrink-0">
+          <span className="text-[11px] font-medium text-[var(--ink-tertiary)]">
+            {syncedLyrics.length > 0
+              ? canControl
+                ? 'Synced · tap a line to seek'
+                : 'Synced lyrics'
+              : 'Lyrics'}
+          </span>
+          <button
+            type="button"
+            onClick={onToggleExpand}
+            className="glass-pill px-2.5 py-1 rounded-full text-[11px] font-medium text-white/80 hover:text-white flex items-center gap-1.5 cursor-pointer"
+            title={isExpanded ? 'Return to artwork' : 'Expand lyrics to stage'}
+          >
+            {isExpanded ? (
+              <>
+                <Minimize2 className="w-3 h-3" />
+                <span>Artwork</span>
+              </>
+            ) : (
+              <>
+                <Maximize2 className="w-3 h-3" />
+                <span>Stage</span>
+              </>
+            )}
+          </button>
+        </div>
+      )}
+
+      {syncedLyrics.length > 0 ? (
+        <div
+          ref={containerRef}
+          className={`lyrics-container flex-1 flex flex-col overflow-y-auto thin-scroll ${
+            isStage ? 'px-5 sm:px-10 py-6' : 'px-4 py-4'
+          }`}
         >
-          {line || '\u00A0'}
-        </p>
-      ))}
+          <div className={isStage ? 'min-h-[26%]' : 'min-h-[22%]'} />
+          {syncedLyrics.map((line, i) => {
+            const isActive = i === activeLine;
+            const distance = activeLine >= 0 ? Math.abs(i - activeLine) : 1;
+            const clickable = Boolean(canControl && onSeek);
+
+            return (
+              <button
+                key={`${line.time}-${i}`}
+                type="button"
+                disabled={!clickable}
+                ref={(el) => setLineRef(i, el)}
+                onClick={() => clickable && onSeek?.(line.time)}
+                className={`lyrics-line group w-full text-left flex items-baseline justify-between gap-3 rounded-xl transition-colors ${
+                  isStage ? 'py-2.5 px-3' : 'py-2 px-2'
+                } ${clickable ? 'cursor-pointer hover:bg-white/[0.04]' : 'cursor-default'} ${
+                  isActive
+                    ? isStage
+                      ? 'text-[#ffffff] text-2xl sm:text-3xl lg:text-[34px] font-semibold tracking-[-0.025em] leading-[1.24]'
+                      : 'text-[#ffffff] text-[17px] font-semibold tracking-[-0.015em] leading-snug'
+                    : i < activeLine
+                    ? isStage
+                      ? 'text-white/28 text-lg sm:text-xl font-medium leading-snug'
+                      : 'text-white/30 text-[14px] leading-snug'
+                    : isStage
+                    ? 'text-white/50 text-lg sm:text-xl font-medium leading-snug'
+                    : 'text-white/52 text-[14px] leading-snug'
+                }`}
+                style={{
+                  filter: !isActive && distance > 3 ? 'blur(0.45px)' : 'none',
+                }}
+              >
+                <span className="flex-1">{line.text}</span>
+                {clickable && (
+                  <span className="font-mono-num text-[10px] text-white/40 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+                    {formatLyricTimestamp(line.time)}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+          <div className={isStage ? 'min-h-[38%]' : 'min-h-[32%]'} />
+        </div>
+      ) : (
+        <div
+          ref={containerRef}
+          className={`lyrics-container flex-1 flex flex-col overflow-y-auto thin-scroll ${
+            isStage ? 'px-6 sm:px-10 py-6' : 'px-4 py-4'
+          }`}
+        >
+          {plainLyrics.split('\n').map((line, i) => (
+            <p
+              key={i}
+              className={`py-1 leading-relaxed text-[var(--ink-secondary)] ${
+                isStage ? 'text-base sm:text-lg' : 'text-[13px]'
+              } ${line.trim() === '' ? 'h-3' : ''}`}
+            >
+              {line || '\u00A0'}
+            </p>
+          ))}
+        </div>
+      )}
     </div>
   );
 };

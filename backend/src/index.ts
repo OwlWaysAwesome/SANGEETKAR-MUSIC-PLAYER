@@ -6,11 +6,10 @@ import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import axios from 'axios';
 import jwt from 'jsonwebtoken';
-import ytSearch from 'yt-search';
 import { prisma } from './lib/prisma';
 import { RoomManager } from './managers/RoomManager';
 import { QueueItem, Room } from './models';
-import { parseAnyUrl, resolveTrackJIT } from './utils/importer';
+import { parseAnyUrl, resolveTrackJIT, searchYouTubeTracks } from './utils/importer';
 import { handleStreamRequest, isValidVideoId, prewarmVideo } from './services/streamService';
 
 // --- Configuration ---
@@ -49,8 +48,9 @@ app.use(cookieParser());
 const roomManager = new RoomManager();
 const socketRoomMap = new Map<string, string>();
 
-// Simple 10-minute search cache to reduce YouTube search latency & calls on free tier
+// Bounded caches to keep search & realtime autocomplete ultra-fast on free tier
 const searchCache = new Map<string, { results: any[]; expiresAt: number }>();
+const suggestCache = new Map<string, { suggestions: string[]; expiresAt: number }>();
 
 async function ensureResolved(track: QueueItem): Promise<QueueItem> {
   if (track && !track.videoId) {
@@ -214,7 +214,51 @@ app.get('/api/auth/logout', (_req, res) => {
   res.json({ success: true });
 });
 
-// --- Search Route (open to guests & logged-in users, cached) ---
+// --- Real-Time Search Suggestions (fast, cached YouTube autocomplete) ---
+app.get('/api/search/suggest', async (req, res) => {
+  const q = String(req.query.q || '').trim().slice(0, 120);
+  if (q.length < 2) return res.json({ suggestions: [] });
+
+  const cacheKey = q.toLowerCase();
+  const cached = suggestCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return res.json({ suggestions: cached.suggestions });
+  }
+
+  try {
+    const response = await axios.get(
+      `https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&q=${encodeURIComponent(q)}`,
+      {
+        timeout: 3500,
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        },
+      }
+    );
+
+    const raw = Array.isArray(response.data?.[1]) ? response.data[1] : [];
+    const suggestions: string[] = Array.from(
+      new Set(
+        raw
+          .filter((item: unknown): item is string => typeof item === 'string' && item.trim().length > 0)
+          .map((item: string) => item.trim())
+      )
+    ).slice(0, 6);
+
+    if (suggestCache.size >= 300) {
+      const oldest = suggestCache.keys().next().value;
+      if (oldest) suggestCache.delete(oldest);
+    }
+    suggestCache.set(cacheKey, { suggestions, expiresAt: Date.now() + 5 * 60 * 1000 });
+    return res.json({ suggestions });
+  } catch (error: any) {
+    console.warn('[Suggest] Error:', error?.message || error);
+    return res.json({ suggestions: [] });
+  }
+});
+
+// --- Search Route (open to guests & logged-in users, multi-tier + cached) ---
 app.get('/api/search', async (req, res) => {
   const q = String(req.query.q || '').trim();
   if (!q) return res.status(400).json({ error: 'Query required' });
@@ -226,15 +270,7 @@ app.get('/api/search', async (req, res) => {
   }
 
   try {
-    const r = await ytSearch(q);
-    const videos = r.videos.slice(0, 8).map((v) => ({
-      videoId: v.videoId,
-      title: v.title,
-      author: v.author.name,
-      thumbnail: v.thumbnail,
-      duration: typeof v.seconds === 'number' ? v.seconds : undefined,
-      durationText: v.timestamp,
-    }));
+    const videos = await searchYouTubeTracks(q, 8);
 
     if (searchCache.size >= 150) {
       const oldest = searchCache.keys().next().value;

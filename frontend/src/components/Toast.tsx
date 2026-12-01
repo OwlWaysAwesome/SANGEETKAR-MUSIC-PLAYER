@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useCallback, useRef } from 'react';
+import { AlertTriangle, Check, Info, XCircle } from 'lucide-react';
 
 type ToastType = 'success' | 'error' | 'info' | 'warning';
 
@@ -7,7 +8,7 @@ interface Toast {
   message: string;
   type: ToastType;
   duration: number;
-  avatar?: string;   // optional avatar URL for join/leave toasts
+  avatar?: string;
 }
 
 interface ToastContextType {
@@ -18,41 +19,18 @@ const ToastContext = createContext<ToastContextType>({ showToast: () => {} });
 
 export const useToast = () => useContext(ToastContext);
 
+const ICON_WELL_STYLES: Record<ToastType, string> = {
+  success: 'bg-emerald-400/18 text-emerald-300 ring-1 ring-emerald-400/30',
+  error: 'bg-rose-400/18 text-rose-300 ring-1 ring-rose-400/30',
+  info: 'bg-sky-400/18 text-sky-300 ring-1 ring-sky-400/30',
+  warning: 'bg-amber-400/18 text-amber-300 ring-1 ring-amber-400/30',
+};
+
 const TOAST_ICONS: Record<ToastType, React.ReactNode> = {
-  success: (
-    <svg className="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-      <polyline points="20 6 9 17 4 12" />
-    </svg>
-  ),
-  error: (
-    <svg className="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" />
-    </svg>
-  ),
-  info: (
-    <svg className="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="12" cy="12" r="10" /><line x1="12" y1="16" x2="12" y2="12" /><line x1="12" y1="8" x2="12.01" y2="8" />
-    </svg>
-  ),
-  warning: (
-    <svg className="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" />
-    </svg>
-  ),
-};
-
-const TYPE_STYLES: Record<ToastType, string> = {
-  success: 'bg-emerald-500/15 border-emerald-500/25 text-emerald-200',
-  error: 'bg-red-500/15 border-red-500/25 text-red-200',
-  info: 'bg-blue-500/15 border-blue-500/25 text-blue-200',
-  warning: 'bg-amber-500/15 border-amber-500/25 text-amber-200',
-};
-
-const ACCENT_COLORS: Record<ToastType, string> = {
-  success: 'bg-emerald-400',
-  error: 'bg-red-400',
-  info: 'bg-blue-400',
-  warning: 'bg-amber-400',
+  success: <Check className="w-3.5 h-3.5" strokeWidth={2.4} />,
+  error: <XCircle className="w-3.5 h-3.5" strokeWidth={2.1} />,
+  info: <Info className="w-3.5 h-3.5" strokeWidth={2.1} />,
+  warning: <AlertTriangle className="w-3.5 h-3.5" strokeWidth={2.1} />,
 };
 
 export const ToastProvider = ({ children }: { children: React.ReactNode }) => {
@@ -65,63 +43,67 @@ export const ToastProvider = ({ children }: { children: React.ReactNode }) => {
       clearTimeout(timer);
       timers.current.delete(id);
     }
-    setToasts(prev => prev.map(t => t.id === id ? { ...t, id: `removing-${t.id}` } : t));
+    setToasts((prev) => prev.map((t) => (t.id === id ? { ...t, id: `removing-${t.id}` } : t)));
     setTimeout(() => {
-      setToasts(prev => prev.filter(t => t.id !== `removing-${id}`));
-    }, 350);
+      setToasts((prev) => prev.filter((t) => t.id !== `removing-${id}`));
+    }, 240);
   }, []);
 
-  const showToast = useCallback((message: string, type: ToastType = 'info', duration: number = 4000, avatar?: string) => {
-    const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    const toast: Toast = { id, message, type, duration, avatar };
+  const showToast = useCallback(
+    (message: string, type: ToastType = 'info', duration: number = 3600, avatar?: string) => {
+      const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const toast: Toast = { id, message, type, duration, avatar };
 
-    setToasts(prev => {
-      const next = [...prev, toast];
-      if (next.length > 4) {
-        const oldest = next[0];
-        removeToast(oldest.id);
-      }
-      return next.slice(-4);
-    });
+      setToasts((prev) => {
+        const next = [...prev, toast];
+        if (next.length > 4) {
+          removeToast(next[0].id);
+        }
+        return next.slice(-4);
+      });
 
-    const timer = setTimeout(() => removeToast(id), duration);
-    timers.current.set(id, timer);
-  }, [removeToast]);
+      const timer = setTimeout(() => removeToast(id), duration);
+      timers.current.set(id, timer);
+    },
+    [removeToast]
+  );
 
   return (
     <ToastContext.Provider value={{ showToast }}>
       {children}
-      {/* Toast Container */}
-      <div className="fixed top-5 right-5 z-[9999] flex flex-col gap-2.5 pointer-events-none max-w-[380px]">
+      <div
+        role="status"
+        aria-live="polite"
+        className="fixed top-16 sm:top-[74px] right-4 sm:right-6 z-[9999] flex flex-col items-end gap-2 pointer-events-none max-w-[min(360px,calc(100vw-2rem))]"
+      >
         {toasts.map((toast) => {
           const isRemoving = toast.id.startsWith('removing-');
           return (
-            <div
+            <button
               key={toast.id}
-              className={`pointer-events-auto flex items-center gap-3 px-4 py-3 rounded-xl border backdrop-blur-2xl shadow-2xl cursor-pointer transition-all relative
-                ${TYPE_STYLES[toast.type]}
-                ${isRemoving ? 'toast-exit' : 'toast-enter'}
-              `}
+              type="button"
               onClick={() => removeToast(isRemoving ? toast.id.replace('removing-', '') : toast.id)}
+              className={`pointer-events-auto glass-popover flex items-center gap-3 pl-2.5 pr-4 py-2.5 rounded-2xl text-left cursor-pointer hover:brightness-110 transition-all ${
+                isRemoving ? 'toast-exit' : 'toast-enter'
+              }`}
             >
-              {/* Accent bar */}
-              <div className={`absolute left-0 top-2 bottom-2 w-[3px] rounded-full ${ACCENT_COLORS[toast.type]}`} />
-              
-              {/* Avatar or Icon */}
               {toast.avatar ? (
-                <img 
-                  src={toast.avatar} 
-                  alt="" 
-                  className="w-7 h-7 rounded-full object-cover flex-shrink-0 ml-1 border border-white/10" 
+                <img
+                  src={toast.avatar}
+                  alt=""
+                  className="w-7 h-7 rounded-full object-cover shrink-0 ring-1 ring-white/20"
                 />
               ) : (
-                <div className="ml-1">
+                <span
+                  className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${ICON_WELL_STYLES[toast.type]}`}
+                >
                   {TOAST_ICONS[toast.type]}
-                </div>
+                </span>
               )}
-              
-              <span className="text-sm font-medium leading-snug">{toast.message}</span>
-            </div>
+              <span className="text-[13px] font-medium text-[#f5f6fa] leading-snug">
+                {toast.message}
+              </span>
+            </button>
           );
         })}
       </div>

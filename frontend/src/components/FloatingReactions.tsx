@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { socket } from '../lib/socket';
-import { Smile } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 
 interface FloatingReaction {
   id: string;
@@ -19,7 +19,7 @@ export const useFloatingReactions = (roomId: string, username?: string) => {
 
   const addReaction = useCallback((emoji: string) => {
     const id = `r-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    const x = 15 + Math.random() * 70;
+    const x = 14 + Math.random() * 72;
     setReactions((prev) => [...prev, { id, emoji, x }]);
 
     const timer = setTimeout(() => {
@@ -49,14 +49,21 @@ export const useFloatingReactions = (roomId: string, username?: string) => {
         setIsOpen(false);
       }
     };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsOpen(false);
+    };
     document.addEventListener('mousedown', handleClick);
-    return () => document.removeEventListener('mousedown', handleClick);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClick);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
   }, [isOpen]);
 
   const sendReaction = useCallback(
     (emoji: string) => {
       const now = Date.now();
-      if (now - lastSentRef.current < 280) return;
+      if (now - lastSentRef.current < 260) return;
       lastSentRef.current = now;
       socket.emit('reaction:send', { roomId, emoji, username });
       addReaction(emoji);
@@ -68,10 +75,12 @@ export const useFloatingReactions = (roomId: string, username?: string) => {
 };
 
 export const ReactionOverlay: React.FC<{ reactions: FloatingReaction[] }> = ({ reactions }) => (
-  <div className="absolute inset-0 pointer-events-none overflow-hidden z-30">
+  <div className="absolute inset-0 pointer-events-none overflow-hidden z-30" aria-hidden="true">
     {reactions.map((r) => (
-      <div key={r.id} className="reaction-float absolute bottom-0" style={{ left: `${r.x}%` }}>
-        <span className="text-3xl md:text-4xl drop-shadow-lg">{r.emoji}</span>
+      <div key={r.id} className="reaction-float absolute bottom-2" style={{ left: `${r.x}%` }}>
+        <span className="text-3xl md:text-4xl drop-shadow-[0_10px_22px_rgba(0,0,0,0.65)]">
+          {r.emoji}
+        </span>
       </div>
     ))}
   </div>
@@ -82,30 +91,42 @@ export const ReactionButton: React.FC<{
   setIsOpen: (v: boolean) => void;
   sendReaction: (emoji: string) => void;
   popoverRef: React.RefObject<HTMLDivElement | null>;
-}> = ({ isOpen, setIsOpen, sendReaction, popoverRef }) => (
+  align?: 'center' | 'right';
+}> = ({ isOpen, setIsOpen, sendReaction, popoverRef, align = 'center' }) => (
   <div className="relative flex items-center justify-center" ref={popoverRef}>
     <button
       type="button"
       onClick={() => setIsOpen(!isOpen)}
-      className={`p-1.5 rounded-lg transition-colors flex items-center justify-center ${
-        isOpen ? 'text-[#e5a94c] bg-white/[0.08]' : 'text-white/50 hover:text-white'
+      className={`tactile-icon w-9 h-9 rounded-full flex items-center justify-center cursor-pointer ${
+        isOpen
+          ? 'bg-white/14 text-white ring-1 ring-white/20'
+          : 'text-[var(--ink-secondary)] hover:text-white hover:bg-white/[0.08]'
       }`}
-      title="Send Reaction"
+      title="Send live reaction"
+      aria-label="Send live reaction"
+      aria-expanded={isOpen}
     >
-      <Smile className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+      <Sparkles className="w-[17px] h-[17px]" strokeWidth={1.85} />
     </button>
 
     {isOpen && (
-      <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-3 flex items-center gap-1 p-1.5 rounded-full studio-panel shadow-2xl">
+      <div
+        className={`popover-enter absolute bottom-full mb-3 flex items-center gap-1 p-1.5 rounded-full glass-popover z-50 ${
+          align === 'right' ? 'right-0' : 'left-1/2 -translate-x-1/2'
+        }`}
+      >
         {REACTION_EMOJIS.map((emoji) => (
           <button
             key={emoji}
             type="button"
             onClick={() => sendReaction(emoji)}
-            className="w-9 h-9 flex items-center justify-center rounded-full hover:bg-white/10 active:scale-90 transition-all text-lg hover:scale-120"
-            title={emoji}
+            className="group w-9 h-9 flex items-center justify-center rounded-full hover:bg-white/12 cursor-pointer transition-colors"
+            title={`React with ${emoji}`}
+            aria-label={`React with ${emoji}`}
           >
-            {emoji}
+            <span className="text-lg transition-transform duration-150 group-hover:scale-125 group-active:scale-90">
+              {emoji}
+            </span>
           </button>
         ))}
       </div>
