@@ -4,8 +4,10 @@ dist/
 .DS_Store
 backend/node_modules/
 backend/dist/
+backend/dev.db
 backend/prisma/*.db
 backend/prisma/*.db-journal
+backend/*-player-script.js
 frontend/node_modules/
 frontend/dist/
 frontend/mock/

@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: sangeetkar-backend
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: PORT
+        value: "3001"
+      - key: FRONTEND_URL
+        value: https://musicapp.alwaystired.me
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        value: file:./dev.db

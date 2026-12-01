@@ -1,9 +1,40 @@
-import { Room, User } from '../models';
+import { ClientRoomState, QueueItem, Room, SyncStatePayload, User } from '../models';
+
+export const SYNC_LEAD_MS = 400; // Lead time for cross-continent scheduled starts
+const EMPTY_ROOM_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
+
+export interface JoinRoomInput {
+  roomId: string;
+  socketId: string;
+  userId: string;
+  isGuest: boolean;
+  username: string;
+  avatar?: string;
+  avatarColor?: string;
+}
 
 export class RoomManager {
   private rooms: Map<string, Room> = new Map();
+  private cleanupTimer: ReturnType<typeof setInterval>;
+
+  constructor() {
+    // Reclaim idle empty rooms so free-tier RAM stays low
+    this.cleanupTimer = setInterval(() => this.pruneEmptyRooms(), 15 * 60 * 1000);
+    this.cleanupTimer.unref?.();
+  }
+
+  get roomCount(): number {
+    return this.rooms.size;
+  }
 
   createRoom(roomId: string, hostId: string): Room {
+    const existing = this.rooms.get(roomId);
+    if (existing) {
+      existing.lastActivityAt = Date.now();
+      return existing;
+    }
+
+    const now = Date.now();
     const room: Room = {
       id: roomId,
       hostId,
@@ -11,115 +42,224 @@ export class RoomManager {
       currentVideoId: null,
       currentTrack: null,
       status: 'paused',
-      currentTimestamp: 0,
-      lastUpdatedServerTime: Date.now(),
+      anchorPosition: 0,
+      anchorServerTime: now,
+      playbackVersion: 1,
       queue: [],
       history: [],
       allowGuestControl: true,
       bannedUsers: [],
       loopMode: 'off',
-      isShuffle: false
+      isShuffle: false,
+      createdAt: now,
+      lastActivityAt: now,
     };
     this.rooms.set(roomId, room);
     return room;
   }
 
-  joinRoom(roomId: string, socketId: string, dbUserId: string | null, username?: string, avatar?: string): User {
+  getRoom(roomId: string): Room | undefined {
+    return this.rooms.get(roomId);
+  }
+
+  ensureRoom(roomId: string, fallbackHostId: string): Room {
     let room = this.rooms.get(roomId);
-    
-    // Fallback for missing rooms (e.g., server restart or dev testing)
     if (!room) {
-      room = this.createRoom(roomId, dbUserId || socketId);
+      room = this.createRoom(roomId, fallbackHostId);
+    }
+    room.lastActivityAt = Date.now();
+    return room;
+  }
+
+  /**
+   * Compute the exact canonical track position (seconds) at server timestamp `now`.
+   */
+  getCurrentPosition(room: Room, now = Date.now()): number {
+    if (room.status !== 'playing') {
+      return Math.max(0, room.anchorPosition);
+    }
+    const elapsedSec = Math.max(0, (now - room.anchorServerTime) / 1000);
+    return Math.max(0, room.anchorPosition + elapsedSec);
+  }
+
+  joinRoom(input: JoinRoomInput): { user?: User; room?: Room; error?: 'banned' } {
+    const { roomId, socketId, userId, isGuest, username, avatar, avatarColor } = input;
+    let room = this.rooms.get(roomId);
+    if (!room) {
+      room = this.createRoom(roomId, userId);
     }
 
-    if (dbUserId && room.bannedUsers.includes(dbUserId)) {
-      throw new Error('User is banned from this room');
-    }
-    // Also block by socketId as fallback
-    if (room.bannedUsers.includes(socketId)) {
-      throw new Error('User is banned from this room');
+    if (room.bannedUsers.includes(userId) || room.bannedUsers.includes(socketId)) {
+      return { error: 'banned' };
     }
 
-    const isHost = dbUserId === room.hostId || room.hostId === socketId;
-    const user: User = { id: socketId, isHost, roomId, username, avatar };
-    
-    // Prevent duplicate entries on reconnect
-    const existingIndex = room.users.findIndex(u => u.id === socketId);
-    if (existingIndex !== -1) {
-      room.users[existingIndex] = user;
+    // If room had no valid host yet (or creator matches), assign host
+    if (!room.hostId || room.hostId === 'unknown_host') {
+      room.hostId = userId;
+    }
+
+    const isHost = room.hostId === userId;
+    const user: User = {
+      id: userId,
+      socketId,
+      isHost,
+      isGuest,
+      roomId,
+      username: username.trim().slice(0, 32) || 'Listener',
+      avatar,
+      avatarColor,
+      joinedAt: Date.now(),
+    };
+
+    // Deduplicate by canonical userId OR socketId (fixes ghost duplicate users on refresh!)
+    const existingIdx = room.users.findIndex((u) => u.id === userId || u.socketId === socketId);
+    if (existingIdx !== -1) {
+      room.users[existingIdx] = user;
     } else {
       room.users.push(user);
     }
+
+    room.lastActivityAt = Date.now();
+    return { user, room };
+  }
+
+  updateUserProfile(roomId: string, socketId: string, updates: { username?: string; avatarColor?: string }): User | null {
+    const room = this.rooms.get(roomId);
+    if (!room) return null;
+    const user = room.users.find((u) => u.socketId === socketId);
+    if (!user) return null;
+    if (updates.username && updates.username.trim()) {
+      user.username = updates.username.trim().slice(0, 32);
+    }
+    if (updates.avatarColor) {
+      user.avatarColor = updates.avatarColor;
+    }
+    room.lastActivityAt = Date.now();
     return user;
   }
 
-  leaveRoom(roomId: string, identifier: string): Room | null {
+  leaveRoom(roomId: string, identifier: string): { room: Room | null; removedUser: User | null } {
     const room = this.rooms.get(roomId);
-    if (!room) return null;
+    if (!room) return { room: null, removedUser: null };
 
-    room.users = room.users.filter((u: any) => u.id !== identifier && u.socketId !== identifier);
+    const removedUser =
+      room.users.find((u) => u.socketId === identifier || u.id === identifier) || null;
+    room.users = room.users.filter((u) => u.socketId !== identifier && u.id !== identifier);
+    room.lastActivityAt = Date.now();
 
-    if (room.users.length === 0) {
-      // We don't delete the room immediately so the host can reconnect without losing the queue
-      // A cron job could clean up empty rooms later, but for now we keep it in memory
-      // this.rooms.delete(roomId);
-    } else {
-      // If host left, we no longer blindly assign host to someone else. 
-      // The host role is locked to the original creator.
-    }
-
-    return room;
+    return { room, removedUser };
   }
 
   deleteRoom(roomId: string) {
     this.rooms.delete(roomId);
   }
 
+  hasControlPermission(room: Room, socketId: string): boolean {
+    const user = room.users.find((u) => u.socketId === socketId || u.id === socketId);
+    if (!user) return false;
+    return user.isHost || room.allowGuestControl;
+  }
 
-  getRoom(roomId: string): Room | undefined {
-    return this.rooms.get(roomId);
+  isRoomHost(room: Room, socketId: string): boolean {
+    const user = room.users.find((u) => u.socketId === socketId || u.id === socketId);
+    return Boolean(user?.isHost);
   }
 
   /**
-   * Ensures a room exists in memory. Used by queue handlers to avoid
-   * the race condition where host:queue_add_bulk fires before join_room
-   * (e.g. after a server restart).
+   * Start or resume playback with a scheduled future anchor so distant listeners start on the same beat.
    */
-  ensureRoom(roomId: string): Room {
-    let room = this.rooms.get(roomId);
-    if (!room) {
-      // If forced to ensure without host knowledge, fallback to creating with null-ish host
-      room = this.createRoom(roomId, 'unknown_host');
+  setPlaying(
+    room: Room,
+    options: {
+      videoId?: string | null;
+      track?: QueueItem | null;
+      position: number;
+      leadMs?: number;
     }
-    return room;
+  ): SyncStatePayload {
+    const now = Date.now();
+    const lead = options.leadMs ?? SYNC_LEAD_MS;
+    if (options.videoId !== undefined) {
+      room.currentVideoId = options.videoId;
+    }
+    if (options.track !== undefined) {
+      room.currentTrack = options.track;
+    }
+    room.status = 'playing';
+    room.anchorPosition = Math.max(0, options.position);
+    room.anchorServerTime = now + lead;
+    room.playbackVersion += 1;
+    room.lastActivityAt = now;
+
+    return this.toSyncPayload(room, now);
   }
 
-  updateRoomState(roomId: string, updates: Partial<Room>) {
-    const room = this.rooms.get(roomId);
-    if (room) {
-      Object.assign(room, updates, { lastUpdatedServerTime: Date.now() });
-    }
+  /**
+   * Pause playback at an exact position.
+   */
+  setPaused(room: Room, position?: number): SyncStatePayload {
+    const now = Date.now();
+    const resolvedPos = position !== undefined ? Math.max(0, position) : this.getCurrentPosition(room, now);
+    room.status = 'paused';
+    room.anchorPosition = resolvedPos;
+    room.anchorServerTime = now;
+    room.playbackVersion += 1;
+    room.lastActivityAt = now;
+
+    return this.toSyncPayload(room, now);
   }
 
-  addToQueue(roomId: string, item: any) {
-    const room = this.rooms.get(roomId);
-    if (room) {
-      room.queue.push(item);
-    }
+  /**
+   * Seek to a new position, preserving playing or paused status.
+   */
+  setSeek(room: Room, position: number): SyncStatePayload {
+    const now = Date.now();
+    room.anchorPosition = Math.max(0, position);
+    room.anchorServerTime = room.status === 'playing' ? now + SYNC_LEAD_MS : now;
+    room.playbackVersion += 1;
+    room.lastActivityAt = now;
+
+    return this.toSyncPayload(room, now);
   }
 
-  addToQueueBulk(roomId: string, items: any[]) {
-    const room = this.rooms.get(roomId);
-    if (room) {
-      room.queue.push(...items);
-    }
+  toSyncPayload(room: Room, now = Date.now()): SyncStatePayload {
+    return {
+      currentVideoId: room.currentVideoId,
+      currentTrack: room.currentTrack,
+      status: room.status,
+      anchorPosition: room.anchorPosition,
+      anchorServerTime: room.anchorServerTime,
+      playbackVersion: room.playbackVersion,
+      serverTime: now,
+    };
   }
 
-  popQueue(roomId: string) {
-    const room = this.rooms.get(roomId);
-    if (room && room.queue.length > 0) {
-      return room.queue.shift();
+  toClientState(room: Room, now = Date.now()): ClientRoomState {
+    return {
+      id: room.id,
+      hostId: room.hostId,
+      users: room.users,
+      currentVideoId: room.currentVideoId,
+      currentTrack: room.currentTrack,
+      status: room.status,
+      anchorPosition: room.anchorPosition,
+      anchorServerTime: room.anchorServerTime,
+      playbackVersion: room.playbackVersion,
+      queue: room.queue,
+      history: room.history,
+      allowGuestControl: room.allowGuestControl,
+      loopMode: room.loopMode,
+      isShuffle: room.isShuffle,
+      serverTime: now,
+    };
+  }
+
+  private pruneEmptyRooms() {
+    const now = Date.now();
+    for (const [roomId, room] of this.rooms.entries()) {
+      if (room.users.length === 0 && now - room.lastActivityAt > EMPTY_ROOM_TTL_MS) {
+        this.rooms.delete(roomId);
+      }
     }
-    return null;
   }
 }
