@@ -27,16 +27,20 @@ export interface ParsedPlaylist {
 
 const MAX_TRACKS = 100;
 
-let sharedInnertubePromise: Promise<Innertube> | null = null;
+/**
+ * Lightweight Innertube client without JS player download (~170ms cold init).
+ * Used for fast search, video metadata, and playlist imports.
+ */
+let fastInnertubePromise: Promise<Innertube> | null = null;
 
-export async function getSharedInnertube(): Promise<Innertube> {
-  if (!sharedInnertubePromise) {
-    sharedInnertubePromise = Innertube.create().catch((err) => {
-      sharedInnertubePromise = null;
+export async function getFastInnertube(): Promise<Innertube> {
+  if (!fastInnertubePromise) {
+    fastInnertubePromise = Innertube.create({ retrieve_player: false }).catch((err) => {
+      fastInnertubePromise = null;
       throw err;
     });
   }
-  return sharedInnertubePromise;
+  return fastInnertubePromise;
 }
 
 function formatDurationSeconds(seconds?: number): string | undefined {
@@ -50,48 +54,52 @@ function formatDurationSeconds(seconds?: number): string | undefined {
 }
 
 /**
- * Multi-tier YouTube search (yt-search primary + Innertube fallback).
+ * Multi-tier YouTube search:
+ * Primary: Fast Innertube JSON API (~350-500ms, low CPU on free tier)
+ * Fallback: yt-search HTML scraper
  */
 export async function searchYouTubeTracks(query: string, limit = 8): Promise<ResolvedTrack[]> {
-  // Primary: yt-search
+  // Tier 1: Fast Innertube API
   try {
-    const r = await ytSearch(query);
-    if (r?.videos?.length > 0) {
-      return r.videos.slice(0, limit).map((v) => ({
-        videoId: v.videoId,
-        title: v.title,
-        author: v.author?.name || 'YouTube',
-        thumbnail: v.thumbnail || `https://img.youtube.com/vi/${v.videoId}/hqdefault.jpg`,
-        duration: typeof v.seconds === 'number' ? v.seconds : undefined,
-        durationText: v.timestamp || formatDurationSeconds(v.seconds),
-      }));
+    const yt = await getFastInnertube();
+    const s = await yt.search(query, { type: 'video' });
+    const items: any[] = Array.isArray((s as any).videos) ? (s as any).videos : [];
+    const mapped = items
+      .filter((v) => Boolean(v?.id))
+      .slice(0, limit)
+      .map((v) => {
+        const durationSec =
+          typeof v.duration?.seconds === 'number' ? v.duration.seconds : undefined;
+        return {
+          videoId: String(v.id),
+          title: v.title?.toString?.() || v.title?.text || 'Untitled Track',
+          author: v.author?.name || 'YouTube',
+          thumbnail:
+            v.best_thumbnail?.url ||
+            v.thumbnails?.[0]?.url ||
+            `https://img.youtube.com/vi/${v.id}/hqdefault.jpg`,
+          duration: durationSec,
+          durationText: v.duration?.text || formatDurationSeconds(durationSec),
+        };
+      });
+
+    if (mapped.length > 0) {
+      return mapped;
     }
   } catch (err: any) {
-    console.warn('[Search] yt-search failed, falling back to Innertube:', err?.message || err);
+    console.warn('[Search] Fast Innertube failed, falling back to yt-search:', err?.message || err);
   }
 
-  // Fallback: youtubei.js Innertube
-  const yt = await getSharedInnertube();
-  const s = await yt.search(query, { type: 'video' });
-  const items: any[] = Array.isArray((s as any).videos) ? (s as any).videos : [];
-  return items
-    .filter((v) => Boolean(v?.id))
-    .slice(0, limit)
-    .map((v) => {
-      const durationSec =
-        typeof v.duration?.seconds === 'number' ? v.duration.seconds : undefined;
-      return {
-        videoId: String(v.id),
-        title: v.title?.toString?.() || v.title?.text || 'Untitled Track',
-        author: v.author?.name || 'YouTube',
-        thumbnail:
-          v.best_thumbnail?.url ||
-          v.thumbnails?.[0]?.url ||
-          `https://img.youtube.com/vi/${v.id}/hqdefault.jpg`,
-        duration: durationSec,
-        durationText: v.duration?.text || formatDurationSeconds(durationSec),
-      };
-    });
+  // Tier 2: yt-search fallback
+  const r = await ytSearch(query);
+  return (r?.videos || []).slice(0, limit).map((v) => ({
+    videoId: v.videoId,
+    title: v.title,
+    author: v.author?.name || 'YouTube',
+    thumbnail: v.thumbnail || `https://img.youtube.com/vi/${v.videoId}/hqdefault.jpg`,
+    duration: typeof v.seconds === 'number' ? v.seconds : undefined,
+    durationText: v.timestamp || formatDurationSeconds(v.seconds),
+  }));
 }
 
 export async function resolveTrackJIT(query: string, trackObj: any): Promise<any> {
@@ -115,7 +123,7 @@ async function resolveShortRedirect(url: string): Promise<string> {
   try {
     const res = await axios.get(url, {
       maxRedirects: 5,
-      timeout: 8000,
+      timeout: 6000,
       validateStatus: (s) => s >= 200 && s < 400,
     });
     const finalUrl = (res.request as any)?.res?.responseUrl;
@@ -131,13 +139,11 @@ export async function parseSpotify(rawUrl: string): Promise<ParsedPlaylist> {
       ? await resolveShortRedirect(rawUrl)
       : rawUrl;
 
-  const preview = await getPreview(url);
+  const [preview, tracksInfo] = await Promise.all([getPreview(url), getTracks(url)]);
   const playlistTitle = preview.title || 'Spotify Playlist';
   const playlistImage = preview.image || '';
 
-  const tracksInfo = await getTracks(url);
   const limit = Math.min(tracksInfo.length, MAX_TRACKS);
-
   const resolved: ResolvedTrack[] = [];
   for (let i = 0; i < limit; i++) {
     const t = tracksInfo[i];
@@ -161,7 +167,7 @@ export async function parseSpotify(rawUrl: string): Promise<ParsedPlaylist> {
 
 export async function parseAppleMusic(url: string): Promise<ParsedPlaylist> {
   const res = await axios.get(url, {
-    timeout: 12000,
+    timeout: 10000,
     headers: {
       'User-Agent':
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
@@ -227,32 +233,42 @@ function extractYouTubeVideoId(urlObj: URL): string | null {
   return match ? match[1] : null;
 }
 
+/**
+ * Fast single YouTube video metadata resolver:
+ * Tier 1: YouTube oEmbed (~30-120ms, zero HTML scraping!)
+ * Tier 2: Fast Innertube getBasicInfo
+ * Tier 3: yt-search fallback
+ */
 async function resolveSingleYouTubeVideo(videoId: string): Promise<ParsedPlaylist> {
-  // Tier 1: yt-search by videoId
+  // Tier 1: YouTube oEmbed (sub-150ms!)
   try {
-    const info = await ytSearch({ videoId });
-    if (info?.title) {
+    const oembed = await axios.get(
+      `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`)}&format=json`,
+      { timeout: 4500 }
+    );
+    if (oembed.data?.title) {
+      const title = String(oembed.data.title);
+      const author = String(oembed.data.author_name || 'YouTube');
       return {
-        title: info.title,
+        title,
         tracks: [
           {
             videoId,
-            title: info.title,
-            author: info.author?.name || 'YouTube',
-            thumbnail: info.thumbnail || `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`,
-            duration: typeof info.seconds === 'number' ? info.seconds : undefined,
-            durationText: info.timestamp || formatDurationSeconds(info.seconds),
+            title,
+            author,
+            thumbnail:
+              oembed.data.thumbnail_url || `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`,
           },
         ],
       };
     }
   } catch (err: any) {
-    console.warn('[Importer] yt-search video lookup failed, trying Innertube:', err?.message || err);
+    console.warn('[Importer] oEmbed lookup failed, trying Innertube:', err?.message || err);
   }
 
-  // Tier 2: Innertube getBasicInfo
+  // Tier 2: Fast Innertube getBasicInfo
   try {
-    const yt = await getSharedInnertube();
+    const yt = await getFastInnertube();
     const info = await yt.getBasicInfo(videoId);
     const basic = info.basic_info;
     if (basic?.title) {
@@ -273,24 +289,21 @@ async function resolveSingleYouTubeVideo(videoId: string): Promise<ParsedPlaylis
       };
     }
   } catch (err: any) {
-    console.warn('[Importer] Innertube video lookup failed, trying oEmbed:', err?.message || err);
+    console.warn('[Importer] Innertube video lookup failed, trying yt-search:', err?.message || err);
   }
 
-  // Tier 3: YouTube oEmbed (fast, never rate-limited)
-  const oembed = await axios.get(
-    `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`)}&format=json`,
-    { timeout: 8000 }
-  );
-  const title = oembed.data?.title || 'YouTube Track';
-  const author = oembed.data?.author_name || 'YouTube';
+  // Tier 3: yt-search fallback
+  const info = await ytSearch({ videoId });
   return {
-    title,
+    title: info.title || 'YouTube Track',
     tracks: [
       {
         videoId,
-        title,
-        author,
-        thumbnail: oembed.data?.thumbnail_url || `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`,
+        title: info.title || 'Unknown Title',
+        author: info.author?.name || 'YouTube',
+        thumbnail: info.thumbnail || `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`,
+        duration: typeof info.seconds === 'number' ? info.seconds : undefined,
+        durationText: info.timestamp || formatDurationSeconds(info.seconds),
       },
     ],
   };
@@ -312,7 +325,7 @@ export async function parseYouTube(rawUrl: string): Promise<ParsedPlaylist> {
   }
 
   try {
-    const yt = await getSharedInnertube();
+    const yt = await getFastInnertube();
     const isMusic = urlObj.hostname === 'music.youtube.com';
     let playlist;
     try {
@@ -363,7 +376,6 @@ export async function parseYouTube(rawUrl: string): Promise<ParsedPlaylist> {
       tracks: resolved,
     };
   } catch (playlistErr) {
-    // If playlist fetch fails (e.g., private/mix list) but URL also has a video ID, import that track
     if (singleVideoId) {
       console.warn('[Importer] Playlist fetch failed, falling back to single video:', singleVideoId);
       return resolveSingleYouTubeVideo(singleVideoId);

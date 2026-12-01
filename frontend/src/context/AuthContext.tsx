@@ -79,6 +79,7 @@ interface AuthContextType {
   isAuthenticated: boolean;
   loading: boolean;
   discordAuthEnabled: boolean;
+  directStreamAvailable: boolean;
   serverStatus: ServerStatus;
   setGuestNickname: (nickname: string, avatarColor?: string) => GuestProfile;
   loginWithDiscord: (returnTo?: string) => void;
@@ -93,6 +94,7 @@ const AuthContext = createContext<AuthContextType>({
   isAuthenticated: false,
   loading: true,
   discordAuthEnabled: false,
+  directStreamAvailable: false,
   serverStatus: 'checking',
   setGuestNickname: () => ({ guestId: '', nickname: '', avatarColor: AVATAR_PALETTE[0] }),
   loginWithDiscord: () => {},
@@ -104,6 +106,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [guestProfile, setGuestProfile] = useState<GuestProfile | null>(() => loadGuestProfile());
   const [loading, setLoading] = useState(true);
   const [discordAuthEnabled, setDiscordAuthEnabled] = useState(false);
+  const [directStreamAvailable, setDirectStreamAvailable] = useState(false);
   const [serverStatus, setServerStatus] = useState<ServerStatus>('checking');
 
   // Check backend health (detects free-tier cold start gracefully)
@@ -121,6 +124,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         if (!cancelled && res.ok) {
           const data = await res.json();
           setDiscordAuthEnabled(Boolean(data.discordAuthEnabled));
+          setDirectStreamAvailable(Boolean(data.directStreamAvailable));
           setServerStatus('online');
         }
       } catch {
@@ -239,6 +243,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         isAuthenticated: Boolean(user),
         loading,
         discordAuthEnabled,
+        directStreamAvailable,
         serverStatus,
         setGuestNickname,
         loginWithDiscord,

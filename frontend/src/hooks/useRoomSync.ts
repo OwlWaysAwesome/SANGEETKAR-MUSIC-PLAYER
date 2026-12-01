@@ -1,10 +1,13 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { BACKEND_URL } from '../config';
 import { socket, getServerTime, subscribeClockStats, runClockBurst, type ClockStats } from '../lib/socket';
+import { YouTubeAudioController } from '../lib/youtubePlayer';
 import type { ActiveIdentity } from '../context/AuthContext';
 import type { ClientRoomState, LoopMode, RoomUser, SyncStatePayload, Track } from '../types/room';
 
 const VOLUME_STORAGE_KEY = 'sangeetkar_volume';
+
+type AudioEngine = 'youtube' | 'audio';
 
 function loadSavedVolume(): number {
   try {
@@ -22,11 +25,18 @@ function loadSavedVolume(): number {
 interface UseRoomSyncOptions {
   roomId: string;
   identity: ActiveIdentity | null;
+  directStreamAvailable: boolean;
   onForceDisconnect: (reason: string) => void;
   onToast: (message: string, type?: 'success' | 'error' | 'info' | 'warning', duration?: number, avatar?: string) => void;
 }
 
-export function useRoomSync({ roomId, identity, onForceDisconnect, onToast }: UseRoomSyncOptions) {
+export function useRoomSync({
+  roomId,
+  identity,
+  directStreamAvailable,
+  onForceDisconnect,
+  onToast,
+}: UseRoomSyncOptions) {
   const [isHost, setIsHost] = useState(false);
   const [allowGuestControl, setAllowGuestControl] = useState(true);
   const [loopMode, setLoopMode] = useState<LoopMode>('off');
@@ -38,7 +48,7 @@ export function useRoomSync({ roomId, identity, onForceDisconnect, onToast }: Us
   const [videoId, setVideoId] = useState<string | null>(null);
   const [roomStatus, setRoomStatus] = useState<'playing' | 'paused'>('paused');
 
-  // Local audio element state
+  // Local playback state
   const [isPlaying, setIsPlaying] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
@@ -59,10 +69,15 @@ export function useRoomSync({ roomId, identity, onForceDisconnect, onToast }: Us
   const [isMuted, setIsMuted] = useState(false);
   const preMuteVolumeRef = useRef<number>(volume || 80);
 
-  // Refs for single-source-of-truth audio synchronization
+  // Dual-Engine Refs: HTML5 <audio> (authenticated direct proxy) + YouTube IFrame Audio Engine (instant edge playback)
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const ytContainerRef = useRef<HTMLDivElement | null>(null);
+  const ytControllerRef = useRef<YouTubeAudioController | null>(null);
+  const activeEngineRef = useRef<AudioEngine>(directStreamAvailable ? 'audio' : 'youtube');
+  const directStreamAvailableRef = useRef<boolean>(directStreamAvailable);
+
   const loadedVideoIdRef = useRef<string | null>(null);
-  const retryCountRef = useRef<number>(0);
+  const failedEnginesRef = useRef<Set<AudioEngine>>(new Set());
   const startTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isUserSeekingRef = useRef(false);
   const playbackRef = useRef<SyncStatePayload>({
@@ -81,21 +96,31 @@ export function useRoomSync({ roomId, identity, onForceDisconnect, onToast }: Us
   const historyRef = useRef(history);
   const onToastRef = useRef(onToast);
   const onForceDisconnectRef = useRef(onForceDisconnect);
+  const volumeRef = useRef(volume);
+  const isMutedRef = useRef(isMuted);
 
   useEffect(() => { canControlRef.current = canControl; }, [canControl]);
   useEffect(() => { isHostRef.current = isHost; }, [isHost]);
   useEffect(() => { historyRef.current = history; }, [history]);
   useEffect(() => { onToastRef.current = onToast; }, [onToast]);
   useEffect(() => { onForceDisconnectRef.current = onForceDisconnect; }, [onForceDisconnect]);
+  useEffect(() => { directStreamAvailableRef.current = directStreamAvailable; }, [directStreamAvailable]);
+  useEffect(() => { volumeRef.current = volume; }, [volume]);
+  useEffect(() => { isMutedRef.current = isMuted; }, [isMuted]);
 
   // Subscribe to NTP clock & socket connection stats
   useEffect(() => subscribeClockStats(setClockStats), []);
 
-  // Apply volume & mute to audio element
+  // Apply volume & mute to BOTH engines
   useEffect(() => {
     const audio = audioRef.current;
-    if (!audio) return;
-    audio.volume = isMuted ? 0 : Math.min(1, Math.max(0, volume / 100));
+    if (audio) {
+      audio.volume = isMuted ? 0 : Math.min(1, Math.max(0, volume / 100));
+    }
+    if (ytControllerRef.current) {
+      ytControllerRef.current.setVolume(volume);
+      ytControllerRef.current.setMuted(isMuted);
+    }
   }, [volume, isMuted]);
 
   const setVolume = useCallback((val: number) => {
@@ -132,7 +157,30 @@ export function useRoomSync({ roomId, identity, onForceDisconnect, onToast }: Us
     return Math.max(0, pb.anchorPosition + elapsedSec);
   }, []);
 
-  const safePlayAudio = useCallback((audio: HTMLAudioElement) => {
+  const stopHtmlAudio = useCallback(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    audio.pause();
+    audio.removeAttribute('src');
+    audio.load();
+  }, []);
+
+  const stopYouTubeEngine = useCallback(() => {
+    ytControllerRef.current?.stop();
+  }, []);
+
+  const emitTrackEnded = useCallback(() => {
+    const pb = playbackRef.current;
+    if (pb.currentVideoId && pb.status === 'playing') {
+      socket.emit('track:ended', {
+        roomId,
+        videoId: pb.currentVideoId,
+        playbackVersion: pb.playbackVersion,
+      });
+    }
+  }, [roomId]);
+
+  const safePlayHtmlAudio = useCallback((audio: HTMLAudioElement) => {
     audio
       .play()
       .then(() => {
@@ -149,18 +197,192 @@ export function useRoomSync({ roomId, identity, onForceDisconnect, onToast }: Us
   }, []);
 
   /**
-   * Align loaded audio element to canonical room playback state (respecting scheduled lead time).
+   * Ensure the YouTube IFrame Audio Engine is lazily initialized when needed.
    */
-  const alignAudioToPlayback = useCallback(
-    (forceSeek = false) => {
-      const audio = audioRef.current;
+  const ensureYouTubeController = useCallback((): YouTubeAudioController | null => {
+    if (ytControllerRef.current) return ytControllerRef.current;
+    const container = ytContainerRef.current;
+    if (!container) return null;
+
+    const ctrl = new YouTubeAudioController(container, {
+      onReady: () => {
+        ctrl.setVolume(volumeRef.current);
+        ctrl.setMuted(isMutedRef.current);
+      },
+      onPlaying: () => {
+        if (activeEngineRef.current !== 'youtube') return;
+        setIsPlaying(true);
+        setIsBuffering(false);
+        setAutoplayBlocked(false);
+        setAudioError(null);
+        const dur = ctrl.getDuration();
+        if (dur > 0) setDuration(dur);
+        if ('mediaSession' in navigator) {
+          navigator.mediaSession.playbackState = 'playing';
+        }
+      },
+      onPaused: () => {
+        if (activeEngineRef.current !== 'youtube') return;
+        setIsPlaying(false);
+        setIsBuffering(false);
+        if ('mediaSession' in navigator) {
+          navigator.mediaSession.playbackState = 'paused';
+        }
+      },
+      onBuffering: () => {
+        if (activeEngineRef.current !== 'youtube') return;
+        if (playbackRef.current.currentVideoId) setIsBuffering(true);
+      },
+      onEnded: () => {
+        if (activeEngineRef.current !== 'youtube') return;
+        setIsPlaying(false);
+        emitTrackEnded();
+      },
+      onAutoplayBlocked: () => {
+        if (activeEngineRef.current !== 'youtube') return;
+        if (playbackRef.current.status === 'playing') {
+          setIsBuffering(false);
+          setAutoplayBlocked(true);
+        }
+      },
+      onError: (code) => {
+        if (activeEngineRef.current !== 'youtube') return;
+        const activeId = loadedVideoIdRef.current;
+        if (!activeId) return;
+
+        console.warn(`[Sync] YouTube engine error ${code} for ${activeId}`);
+        failedEnginesRef.current.add('youtube');
+
+        // If backend direct proxy is available and not yet tried, fail over to HTML5 <audio>
+        if (directStreamAvailableRef.current && !failedEnginesRef.current.has('audio') && audioRef.current) {
+          activeEngineRef.current = 'audio';
+          ctrl.stop();
+          setIsBuffering(true);
+          audioRef.current.playbackRate = 1.0;
+          audioRef.current.src = `${BACKEND_URL}/api/stream/${activeId}`;
+          audioRef.current.load();
+          return;
+        }
+
+        setIsBuffering(false);
+        setAudioError('Track cannot be embedded — skipping');
+        onToastRef.current('Track restricted by YouTube — skipping to next', 'warning', 3200);
+
+        if (isHostRef.current) {
+          const pb = playbackRef.current;
+          setTimeout(() => {
+            if (loadedVideoIdRef.current === activeId) {
+              socket.emit('track:ended', {
+                roomId,
+                videoId: activeId,
+                playbackVersion: pb.playbackVersion,
+              });
+            }
+          }, 800);
+        }
+      },
+    });
+
+    ctrl.setVolume(volumeRef.current);
+    ctrl.setMuted(isMutedRef.current);
+    ytControllerRef.current = ctrl;
+    return ctrl;
+  }, [emitTrackEnded, roomId]);
+
+  // Clean up YouTube player on unmount
+  useEffect(() => {
+    return () => {
+      ytControllerRef.current?.destroy();
+      ytControllerRef.current = null;
+    };
+  }, []);
+
+  /**
+   * Load a track into the chosen engine cleanly (stopping the other engine first).
+   */
+  const loadTrackInEngine = useCallback(
+    (targetVideoId: string, engine: AudioEngine) => {
+      activeEngineRef.current = engine;
       const pb = playbackRef.current;
-      if (!audio || !pb.currentVideoId) return;
+      const startPos = getExpectedPosition();
+
+      if (engine === 'youtube') {
+        stopHtmlAudio();
+        const yt = ensureYouTubeController();
+        if (yt) {
+          setIsBuffering(pb.status === 'playing');
+          yt.loadVideo(targetVideoId, startPos, pb.status === 'playing');
+        }
+      } else {
+        stopYouTubeEngine();
+        const audio = audioRef.current;
+        if (audio) {
+          setIsBuffering(true);
+          audio.playbackRate = 1.0;
+          audio.src = `${BACKEND_URL}/api/stream/${targetVideoId}`;
+          audio.load();
+        }
+      }
+    },
+    [ensureYouTubeController, getExpectedPosition, stopHtmlAudio, stopYouTubeEngine]
+  );
+
+  /**
+   * Align active engine to canonical room playback state (respecting scheduled lead time).
+   */
+  const alignPlaybackToState = useCallback(
+    (forceSeek = false) => {
+      const pb = playbackRef.current;
+      if (!pb.currentVideoId) return;
 
       if (startTimerRef.current) {
         clearTimeout(startTimerRef.current);
         startTimerRef.current = null;
       }
+
+      const engine = activeEngineRef.current;
+
+      if (engine === 'youtube') {
+        const yt = ensureYouTubeController();
+        if (!yt) return;
+
+        if (pb.status === 'paused') {
+          yt.pause();
+          const target = Math.max(0, pb.anchorPosition);
+          if (forceSeek || Math.abs(yt.getCurrentTime() - target) > 0.35) {
+            yt.seekTo(target);
+          }
+          setProgress(target);
+          setIsBuffering(false);
+          setIsPlaying(false);
+          return;
+        }
+
+        const delayMs = pb.anchorServerTime - getServerTime();
+        const executeStart = () => {
+          const currentPb = playbackRef.current;
+          if (currentPb.status !== 'playing' || !currentPb.currentVideoId) return;
+          const target = getExpectedPosition();
+          if (forceSeek || Math.abs(yt.getCurrentTime() - target) > 0.45) {
+            yt.seekTo(target);
+          }
+          setProgress(target);
+          yt.play();
+        };
+
+        if (delayMs > 50 && !document.hidden) {
+          yt.seekTo(Math.max(0, pb.anchorPosition));
+          yt.pause();
+          startTimerRef.current = setTimeout(executeStart, delayMs);
+        } else {
+          executeStart();
+        }
+        return;
+      }
+
+      // HTML5 <audio> engine
+      const audio = audioRef.current;
+      if (!audio) return;
 
       if (pb.status === 'paused') {
         audio.playbackRate = 1.0;
@@ -171,7 +393,7 @@ export function useRoomSync({ roomId, identity, onForceDisconnect, onToast }: Us
             try {
               audio.currentTime = target;
             } catch {
-              // ignore seek before metadata
+              // ignore
             }
           }
         }
@@ -180,9 +402,7 @@ export function useRoomSync({ roomId, identity, onForceDisconnect, onToast }: Us
         return;
       }
 
-      // Status is 'playing'
       const delayMs = pb.anchorServerTime - getServerTime();
-
       const executeStart = () => {
         if (!audioRef.current) return;
         const currentPb = playbackRef.current;
@@ -205,11 +425,10 @@ export function useRoomSync({ roomId, identity, onForceDisconnect, onToast }: Us
           setProgress(clampedTarget);
         }
         audio.playbackRate = 1.0;
-        safePlayAudio(audio);
+        safePlayHtmlAudio(audio);
       };
 
       if (delayMs > 45 && !document.hidden) {
-        // Pre-position before scheduled start so everyone hits play on the same beat
         if (audio.readyState >= 1) {
           try {
             audio.currentTime = Math.max(0, pb.anchorPosition);
@@ -223,7 +442,7 @@ export function useRoomSync({ roomId, identity, onForceDisconnect, onToast }: Us
         executeStart();
       }
     },
-    [getExpectedPosition, safePlayAudio]
+    [ensureYouTubeController, getExpectedPosition, safePlayHtmlAudio]
   );
 
   /**
@@ -231,7 +450,6 @@ export function useRoomSync({ roomId, identity, onForceDisconnect, onToast }: Us
    */
   const applySyncState = useCallback(
     (sync: SyncStatePayload, isInitialHydration = false) => {
-      // Ignore strictly older versions unless this is an explicit full room_state sync
       if (!isInitialHydration && sync.playbackVersion < playbackRef.current.playbackVersion) {
         return;
       }
@@ -242,15 +460,12 @@ export function useRoomSync({ roomId, identity, onForceDisconnect, onToast }: Us
       setVideoId(sync.currentVideoId);
       setCurrentTrack(sync.currentTrack);
 
-      const audio = audioRef.current;
-      if (!audio) return;
-
       if (!sync.currentVideoId) {
         if (startTimerRef.current) clearTimeout(startTimerRef.current);
         loadedVideoIdRef.current = null;
-        audio.pause();
-        audio.removeAttribute('src');
-        audio.load();
+        failedEnginesRef.current.clear();
+        stopHtmlAudio();
+        stopYouTubeEngine();
         setIsPlaying(false);
         setIsBuffering(false);
         setAutoplayBlocked(false);
@@ -262,52 +477,52 @@ export function useRoomSync({ roomId, identity, onForceDisconnect, onToast }: Us
       }
 
       if (sync.currentVideoId !== prevVideoId) {
-        // Track changed — load fresh stream once and let `canplay` align to exact live position
         if (startTimerRef.current) clearTimeout(startTimerRef.current);
         loadedVideoIdRef.current = sync.currentVideoId;
-        retryCountRef.current = 0;
+        failedEnginesRef.current.clear();
         setAudioError(null);
-        setIsBuffering(true);
+        setAutoplayBlocked(false);
         setBufferedEnd(0);
         setDuration(sync.currentTrack?.duration || 0);
         setProgress(getExpectedPosition());
 
-        audio.playbackRate = 1.0;
-        audio.src = `${BACKEND_URL}/api/stream/${sync.currentVideoId}`;
-        audio.load();
+        const preferredEngine: AudioEngine = directStreamAvailableRef.current ? 'audio' : 'youtube';
+        loadTrackInEngine(sync.currentVideoId, preferredEngine);
       } else {
-        // Same track — align play/pause/seek immediately
-        alignAudioToPlayback(true);
+        alignPlaybackToState(true);
       }
     },
-    [alignAudioToPlayback, getExpectedPosition]
+    [alignPlaybackToState, getExpectedPosition, loadTrackInEngine, stopHtmlAudio, stopYouTubeEngine]
   );
 
-  // Audio element lifecycle listeners (registered ONCE cleanly)
+  // HTML5 <audio> lifecycle listeners (registered ONCE cleanly)
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
 
     const onLoadedMetadata = () => {
+      if (activeEngineRef.current !== 'audio') return;
       if (Number.isFinite(audio.duration) && audio.duration > 0) {
         setDuration(audio.duration);
       }
-      // Seek immediately to live canonical position as soon as metadata arrives
-      alignAudioToPlayback(true);
+      alignPlaybackToState(true);
     };
 
     const onCanPlay = () => {
+      if (activeEngineRef.current !== 'audio') return;
       setIsBuffering(false);
       if (playbackRef.current.status === 'playing' && audio.paused && !autoplayBlocked) {
-        alignAudioToPlayback(false);
+        alignPlaybackToState(false);
       }
     };
 
     const onWaiting = () => {
+      if (activeEngineRef.current !== 'audio') return;
       if (playbackRef.current.currentVideoId) setIsBuffering(true);
     };
 
     const onPlaying = () => {
+      if (activeEngineRef.current !== 'audio') return;
       setIsPlaying(true);
       setIsBuffering(false);
       setAutoplayBlocked(false);
@@ -318,6 +533,7 @@ export function useRoomSync({ roomId, identity, onForceDisconnect, onToast }: Us
     };
 
     const onPause = () => {
+      if (activeEngineRef.current !== 'audio') return;
       setIsPlaying(false);
       if ('mediaSession' in navigator) {
         navigator.mediaSession.playbackState = 'paused';
@@ -325,37 +541,29 @@ export function useRoomSync({ roomId, identity, onForceDisconnect, onToast }: Us
     };
 
     const onProgress = () => {
+      if (activeEngineRef.current !== 'audio') return;
       if (audio.buffered.length > 0) {
         setBufferedEnd(audio.buffered.end(audio.buffered.length - 1));
       }
     };
 
     const onEnded = () => {
+      if (activeEngineRef.current !== 'audio') return;
       setIsPlaying(false);
-      const pb = playbackRef.current;
-      if (pb.currentVideoId && pb.status === 'playing') {
-        socket.emit('track:ended', {
-          roomId,
-          videoId: pb.currentVideoId,
-          playbackVersion: pb.playbackVersion,
-        });
-      }
+      emitTrackEnded();
     };
 
     const onError = () => {
+      if (activeEngineRef.current !== 'audio') return;
       const activeId = loadedVideoIdRef.current;
       if (!activeId) return;
 
-      // Retry once with cache-busting query before failing over
-      if (retryCountRef.current < 1) {
-        retryCountRef.current += 1;
-        setIsBuffering(true);
-        setTimeout(() => {
-          if (audioRef.current && loadedVideoIdRef.current === activeId) {
-            audioRef.current.src = `${BACKEND_URL}/api/stream/${activeId}?r=${retryCountRef.current}`;
-            audioRef.current.load();
-          }
-        }, 700);
+      failedEnginesRef.current.add('audio');
+
+      // Instant seamless failover to YouTube IFrame Audio Engine instead of buffering/skipping!
+      if (!failedEnginesRef.current.has('youtube')) {
+        console.warn(`[Sync] Direct stream failed for ${activeId} — switching to instant YouTube engine`);
+        loadTrackInEngine(activeId, 'youtube');
         return;
       }
 
@@ -396,15 +604,51 @@ export function useRoomSync({ roomId, identity, onForceDisconnect, onToast }: Us
       audio.removeEventListener('ended', onEnded);
       audio.removeEventListener('error', onError);
     };
-  }, [roomId, alignAudioToPlayback, autoplayBlocked]);
+  }, [roomId, alignPlaybackToState, autoplayBlocked, emitTrackEnded, loadTrackInEngine]);
 
-  // Smooth UI progress ticker (250ms) + continuous gentle drift correction (every 1.5s)
+  // Smooth UI progress ticker (250ms) + continuous drift correction (every 1.5s) across BOTH engines
   useEffect(() => {
     let tickCount = 0;
 
     const timer = setInterval(() => {
+      const pb = playbackRef.current;
+      if (!pb.currentVideoId) return;
+
+      const engine = activeEngineRef.current;
+
+      if (engine === 'youtube') {
+        const yt = ytControllerRef.current;
+        if (!yt) return;
+
+        const currentTime = yt.getCurrentTime();
+        const dur = yt.getDuration();
+        const bufEnd = yt.getBufferedEnd();
+        const state = yt.getPlayerState();
+
+        if (!isUserSeekingRef.current) {
+          setProgress(currentTime);
+          if (dur > 0) setDuration(dur);
+          if (bufEnd > 0) setBufferedEnd(bufEnd);
+        }
+
+        tickCount += 1;
+        if (tickCount % 6 === 0 && pb.status === 'playing' && state === 1 && !isUserSeekingRef.current) {
+          const expected = getExpectedPosition();
+          const drift = currentTime - expected;
+          const absDrift = Math.abs(drift);
+          setDriftMs(Math.round(absDrift * 1000));
+
+          if (absDrift > 0.85) {
+            const clamped = dur > 0 ? Math.min(expected, Math.max(0, dur - 0.4)) : expected;
+            yt.seekTo(clamped);
+          }
+        }
+        return;
+      }
+
+      // HTML5 <audio> ticker
       const audio = audioRef.current;
-      if (!audio || !playbackRef.current.currentVideoId) return;
+      if (!audio) return;
 
       if (!isUserSeekingRef.current) {
         setProgress(audio.currentTime || 0);
@@ -417,27 +661,24 @@ export function useRoomSync({ roomId, identity, onForceDisconnect, onToast }: Us
       }
 
       tickCount += 1;
-      // Every 6 ticks (~1.5s), check and softly correct drift while playing
       if (
         tickCount % 6 === 0 &&
-        playbackRef.current.status === 'playing' &&
+        pb.status === 'playing' &&
         !audio.paused &&
         !audio.seeking &&
         audio.readyState >= 3 &&
         !isUserSeekingRef.current
       ) {
         const expected = getExpectedPosition();
-        const drift = audio.currentTime - expected; // >0 ahead, <0 behind
+        const drift = audio.currentTime - expected;
         const absDrift = Math.abs(drift);
         setDriftMs(Math.round(absDrift * 1000));
 
         if (absDrift < 0.08) {
           if (audio.playbackRate !== 1.0) audio.playbackRate = 1.0;
         } else if (absDrift <= 0.65) {
-          // Imperceptible speed nudge to glide seamlessly back into sync
           audio.playbackRate = drift > 0 ? 0.97 : 1.03;
         } else {
-          // Larger drift (e.g. after network stall or device sleep) — snap directly
           audio.playbackRate = 1.0;
           const clamped =
             Number.isFinite(audio.duration) && audio.duration > 0
@@ -455,49 +696,49 @@ export function useRoomSync({ roomId, identity, onForceDisconnect, onToast }: Us
     return () => clearInterval(timer);
   }, [getExpectedPosition]);
 
-  // Re-align immediately when user returns from background tab / device wake
+  // Re-sync cleanly when returning from background tab / phone lock screen
   useEffect(() => {
     const onVisibility = () => {
-      if (document.visibilityState === 'visible' && playbackRef.current.status === 'playing') {
+      if (!document.hidden && playbackRef.current.currentVideoId) {
         runClockBurst(3);
-        alignAudioToPlayback(false);
+        alignPlaybackToState(true);
       }
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, [alignAudioToPlayback]);
+  }, [alignPlaybackToState]);
 
-  // Socket room lifecycle (re-joins automatically on reconnect or when identity becomes ready)
+  // Socket room lifecycle
   useEffect(() => {
-    if (!identity) return;
-
-    const normalizedRoomId = roomId.trim().toLowerCase();
+    if (!roomId || !identity) return;
 
     const emitJoin = () => {
       socket.emit('join_room', {
-        roomId: normalizedRoomId,
+        roomId,
         guestId: identity.isGuest ? identity.id : undefined,
         username: identity.username,
         avatarColor: identity.avatarColor,
       });
     };
 
-    const handleConnect = () => emitJoin();
+    const handleConnect = () => {
+      emitJoin();
+    };
 
     const handleRoleAssigned = (data: { isHost: boolean }) => {
       setIsHost(Boolean(data.isHost));
     };
 
     const handleRoomState = (room: ClientRoomState) => {
-      if (!room) return;
-      const myEntry = room.users?.find((u) => u.socketId === socket.id || u.id === identity.id);
-      setIsHost(Boolean(myEntry?.isHost || room.hostId === identity.id));
-      setAllowGuestControl(room.allowGuestControl ?? true);
-      setLoopMode(room.loopMode || 'off');
-      setIsShuffle(Boolean(room.isShuffle));
       setUsers(room.users || []);
       setQueue(room.queue || []);
       setHistory(room.history || []);
+      setAllowGuestControl(room.allowGuestControl !== false);
+      setLoopMode(room.loopMode || 'off');
+      setIsShuffle(Boolean(room.isShuffle));
+
+      const me = (room.users || []).find((u) => u.id === identity.id || u.socketId === socket.id);
+      if (me) setIsHost(Boolean(me.isHost));
 
       applySyncState(
         {
@@ -565,27 +806,42 @@ export function useRoomSync({ roomId, identity, onForceDisconnect, onToast }: Us
     };
   }, [roomId, identity, applySyncState]);
 
+  const getCurrentPlaybackTime = useCallback((): number => {
+    if (activeEngineRef.current === 'youtube') {
+      return ytControllerRef.current?.getCurrentTime() || 0;
+    }
+    return audioRef.current?.currentTime || 0;
+  }, []);
+
   // --- Room Control Actions ---
   const togglePlay = useCallback(() => {
-    const audio = audioRef.current;
-    if (!audio || !playbackRef.current.currentVideoId) return;
+    if (!playbackRef.current.currentVideoId) return;
 
     // If autoplay was blocked locally while room is playing, tap unlocks audio directly
     if (autoplayBlocked && playbackRef.current.status === 'playing') {
       const target = getExpectedPosition();
-      if (audio.readyState >= 1) {
-        try {
-          audio.currentTime = target;
-        } catch {
-          // ignore
+      setAutoplayBlocked(false);
+      if (activeEngineRef.current === 'youtube') {
+        const yt = ensureYouTubeController();
+        if (yt) {
+          yt.seekTo(target);
+          yt.play();
         }
+      } else if (audioRef.current) {
+        if (audioRef.current.readyState >= 1) {
+          try {
+            audioRef.current.currentTime = target;
+          } catch {
+            // ignore
+          }
+        }
+        safePlayHtmlAudio(audioRef.current);
       }
-      safePlayAudio(audio);
       return;
     }
 
     if (!canControlRef.current) return;
-    const timestamp = audio.currentTime || 0;
+    const timestamp = getCurrentPlaybackTime();
     if (playbackRef.current.status === 'playing') {
       socket.emit('host:pause', { roomId, timestamp });
     } else {
@@ -595,22 +851,29 @@ export function useRoomSync({ roomId, identity, onForceDisconnect, onToast }: Us
         timestamp,
       });
     }
-  }, [roomId, autoplayBlocked, getExpectedPosition, safePlayAudio]);
+  }, [roomId, autoplayBlocked, ensureYouTubeController, getCurrentPlaybackTime, getExpectedPosition, safePlayHtmlAudio]);
 
   const unlockAudio = useCallback(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
     const target = getExpectedPosition();
-    if (audio.readyState >= 1) {
-      try {
-        audio.currentTime = target;
-      } catch {
-        // ignore
+    setAutoplayBlocked(false);
+    if (activeEngineRef.current === 'youtube') {
+      const yt = ensureYouTubeController();
+      if (yt) {
+        yt.seekTo(target);
+        yt.play();
       }
+    } else if (audioRef.current) {
+      if (audioRef.current.readyState >= 1) {
+        try {
+          audioRef.current.currentTime = target;
+        } catch {
+          // ignore
+        }
+      }
+      safePlayHtmlAudio(audioRef.current);
     }
-    safePlayAudio(audio);
     socket.emit('request_sync', { roomId });
-  }, [roomId, getExpectedPosition, safePlayAudio]);
+  }, [roomId, ensureYouTubeController, getExpectedPosition, safePlayHtmlAudio]);
 
   const forceResync = useCallback(() => {
     runClockBurst(5);
@@ -623,6 +886,15 @@ export function useRoomSync({ roomId, identity, onForceDisconnect, onToast }: Us
       if (!canControlRef.current) return;
       const clamped = Math.max(0, seconds);
       setProgress(clamped);
+      if (activeEngineRef.current === 'youtube') {
+        ytControllerRef.current?.seekTo(clamped);
+      } else if (audioRef.current && audioRef.current.readyState >= 1) {
+        try {
+          audioRef.current.currentTime = clamped;
+        } catch {
+          // ignore
+        }
+      }
       socket.emit('host:seek', { roomId, timestamp: clamped });
     },
     [roomId]
@@ -717,21 +989,17 @@ export function useRoomSync({ roomId, identity, onForceDisconnect, onToast }: Us
   );
 
   const leaveRoom = useCallback(() => {
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current.removeAttribute('src');
-    }
+    stopHtmlAudio();
+    stopYouTubeEngine();
     socket.emit('leave_room', { roomId });
-  }, [roomId]);
+  }, [roomId, stopHtmlAudio, stopYouTubeEngine]);
 
   const deleteRoom = useCallback(() => {
     if (!isHostRef.current) return;
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current.removeAttribute('src');
-    }
+    stopHtmlAudio();
+    stopYouTubeEngine();
     socket.emit('host:delete_room', { roomId });
-  }, [roomId]);
+  }, [roomId, stopHtmlAudio, stopYouTubeEngine]);
 
   const updateRoomProfile = useCallback(
     (username: string, avatarColor?: string) => {
@@ -768,6 +1036,7 @@ export function useRoomSync({ roomId, identity, onForceDisconnect, onToast }: Us
 
   return {
     audioRef,
+    ytContainerRef,
     isHost,
     canControl,
     allowGuestControl,

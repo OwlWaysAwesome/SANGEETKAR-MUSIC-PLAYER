@@ -75,6 +75,7 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
     identity,
     needsNickname,
     discordAuthEnabled,
+    directStreamAvailable,
     serverStatus,
     setGuestNickname,
     loginWithDiscord,
@@ -113,6 +114,7 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
   const sync = useRoomSync({
     roomId,
     identity,
+    directStreamAvailable,
     onForceDisconnect: handleForceDisconnect,
     onToast: showToast,
   });
@@ -271,8 +273,13 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
         <div className="ambient-vignette" />
       </div>
 
-      {/* Hidden HTML5 audio element managed exclusively by useRoomSync */}
+      {/* Hidden audio engines managed exclusively by useRoomSync */}
       <audio ref={sync.audioRef} preload="auto" playsInline className="hidden" />
+      <div
+        ref={sync.ytContainerRef}
+        aria-hidden="true"
+        className="fixed bottom-0 right-0 w-px h-px opacity-[0.01] pointer-events-none overflow-hidden"
+      />
 
       {/* Top Navigation & Desktop Liquid-Glass Command Search */}
       <TopBar

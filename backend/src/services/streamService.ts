@@ -3,11 +3,17 @@ import { promisify } from 'util';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
+import vm from 'vm';
 import axios from 'axios';
-import { Innertube } from 'youtubei.js';
+import { Innertube, Platform } from 'youtubei.js';
 import type { Request, Response } from 'express';
 
 const execFileAsync = promisify(execFile);
+
+// Register JS evaluator required by youtubei.js v17+ for deciphering stream URLs
+Platform.shim.eval = async (data: { output: string }) => {
+  return vm.runInNewContext(`(() => {\n${data.output}\n})()`);
+};
 
 export interface ResolvedAudio {
   url: string;
@@ -63,6 +69,21 @@ function getCookiesFile(): string | null {
   return null;
 }
 
+/**
+ * True when server-side YouTube proxy streaming has cookies or an explicit override.
+ * Without cookies, free cloud datacenter IPs (Render/AWS/GCP) are bot-blocked by YouTube,
+ * so the frontend uses the instant browser-side YouTube audio engine instead.
+ */
+export function hasDirectStreamAuth(): boolean {
+  return Boolean(
+    process.env.FORCE_DIRECT_STREAM === 'true' ||
+      process.env.YT_COOKIES_B64 ||
+      process.env.YT_COOKIES_PATH ||
+      process.env.YT_COOKIES_BROWSER ||
+      process.env.PIPED_API_INSTANCES
+  );
+}
+
 async function getInnertube(): Promise<Innertube> {
   if (!innertubePromise) {
     innertubePromise = Innertube.create().catch((err) => {
@@ -90,7 +111,6 @@ export function getCachedAudio(videoId: string): ResolvedAudio | null {
     audioCache.delete(videoId);
     return null;
   }
-  // Touch LRU order
   audioCache.delete(videoId);
   audioCache.set(videoId, entry);
   return entry;
@@ -101,19 +121,19 @@ export function invalidateAudioCache(videoId: string) {
 }
 
 /**
- * Strategy 1: Non-blocking async yt-dlp via execFile (never blocks event loop).
+ * Strategy 1: Non-blocking async yt-dlp via execFile with Node JS runtime.
  */
 async function extractViaYtDlp(videoId: string): Promise<ResolvedAudio> {
   const ytUrl = `https://www.youtube.com/watch?v=${videoId}`;
   const baseArgs = [
+    '--js-runtimes',
+    'node',
     '-f',
-    'bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio',
+    'bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best',
     '-j',
     '--no-playlist',
     '--no-warnings',
     '--no-check-certificates',
-    '--extractor-args',
-    'youtube:player_client=android,ios,web',
   ];
 
   const cookieFile = getCookiesFile();
@@ -126,7 +146,7 @@ async function extractViaYtDlp(videoId: string): Promise<ResolvedAudio> {
   baseArgs.push(ytUrl);
 
   const { stdout } = await execFileAsync('yt-dlp', baseArgs, {
-    timeout: 25000,
+    timeout: 10000,
     maxBuffer: 10 * 1024 * 1024,
   });
 
@@ -153,11 +173,11 @@ async function extractViaYtDlp(videoId: string): Promise<ResolvedAudio> {
 }
 
 /**
- * Strategy 2: Pure JS youtubei.js (Innertube) fallback — works even without yt-dlp binary.
+ * Strategy 2: Pure JS youtubei.js (Innertube) fallback.
  */
 async function extractViaInnertube(videoId: string): Promise<ResolvedAudio> {
   const yt = await getInnertube();
-  const info = await yt.getBasicInfo(videoId);
+  const info = await yt.getBasicInfo(videoId, { client: 'TV_SIMPLY' as any });
   const format = info.chooseFormat({ type: 'audio', quality: 'best' });
   const url = format ? await format.decipher(yt.session.player) : null;
   if (!url) {
@@ -175,25 +195,28 @@ async function extractViaInnertube(videoId: string): Promise<ResolvedAudio> {
 }
 
 /**
- * Strategy 3: Public Piped API fallback (useful if a free datacenter IP is rate-limited by YouTube).
+ * Strategy 3: Custom Piped API instances (only when explicitly configured via PIPED_API_INSTANCES).
  */
 async function extractViaPiped(videoId: string): Promise<ResolvedAudio> {
   const configured = process.env.PIPED_API_INSTANCES
     ? process.env.PIPED_API_INSTANCES.split(',').map((s) => s.trim()).filter(Boolean)
-    : ['https://pipedapi.kavin.rocks', 'https://pipedapi.adminforge.de'];
+    : [];
+
+  if (configured.length === 0) {
+    throw new Error('No PIPED_API_INSTANCES configured');
+  }
 
   let lastError: unknown = new Error('No Piped instances available');
 
   for (const base of configured) {
     try {
       const res = await axios.get(`${base.replace(/\/$/, '')}/streams/${videoId}`, {
-        timeout: 8000,
+        timeout: 4500,
         headers: { 'User-Agent': DEFAULT_USER_AGENT },
       });
       const streams: any[] = res.data?.audioStreams || [];
       if (streams.length === 0) continue;
 
-      // Prefer m4a (universal Safari/iOS/Chrome support), highest bitrate
       const sorted = [...streams].sort((a, b) => {
         const aM4a = String(a.mimeType || '').includes('mp4') ? 1 : 0;
         const bM4a = String(b.mimeType || '').includes('mp4') ? 1 : 0;
@@ -221,7 +244,7 @@ async function extractViaPiped(videoId: string): Promise<ResolvedAudio> {
 }
 
 /**
- * Resolve audio stream URL with single-flight deduplication and 3-tier fallback.
+ * Resolve audio stream URL with single-flight deduplication and fast-fail fallback.
  */
 export async function resolveAudioStream(videoId: string): Promise<ResolvedAudio> {
   if (!VIDEO_ID_REGEX.test(videoId)) {
@@ -257,14 +280,16 @@ export async function resolveAudioStream(videoId: string): Promise<ResolvedAudio
       errors.push(`innertube: ${err?.message || err}`);
     }
 
-    // 3. Piped API
-    try {
-      const resolved = await extractViaPiped(videoId);
-      setCached(videoId, resolved);
-      console.log(`[Stream] Resolved ${videoId} via piped`);
-      return resolved;
-    } catch (err: any) {
-      errors.push(`piped: ${err?.message || err}`);
+    // 3. Configured Piped API
+    if (process.env.PIPED_API_INSTANCES) {
+      try {
+        const resolved = await extractViaPiped(videoId);
+        setCached(videoId, resolved);
+        console.log(`[Stream] Resolved ${videoId} via piped`);
+        return resolved;
+      } catch (err: any) {
+        errors.push(`piped: ${err?.message || err}`);
+      }
     }
 
     throw new Error(`All audio extractors failed for ${videoId} (${errors.join(' | ')})`);
@@ -279,9 +304,11 @@ export async function resolveAudioStream(videoId: string): Promise<ResolvedAudio
 }
 
 /**
- * Fire-and-forget pre-warming of the next track in queue so transitions feel instant.
+ * Fire-and-forget pre-warming of the next track ONLY when authenticated direct streaming is enabled.
+ * Prevents background yt-dlp spawns from starving CPU on unauthenticated free cloud hosts.
  */
 export function prewarmVideo(videoId: string | null | undefined) {
+  if (!hasDirectStreamAuth()) return;
   if (!videoId || !VIDEO_ID_REGEX.test(videoId)) return;
   if (getCachedAudio(videoId) || inFlight.has(videoId)) return;
 

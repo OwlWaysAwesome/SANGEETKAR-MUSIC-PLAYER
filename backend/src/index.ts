@@ -9,8 +9,16 @@ import jwt from 'jsonwebtoken';
 import { prisma } from './lib/prisma';
 import { RoomManager } from './managers/RoomManager';
 import { QueueItem, Room } from './models';
-import { parseAnyUrl, resolveTrackJIT, searchYouTubeTracks } from './utils/importer';
-import { handleStreamRequest, isValidVideoId, prewarmVideo } from './services/streamService';
+import { getFastInnertube, parseAnyUrl, resolveTrackJIT, searchYouTubeTracks } from './utils/importer';
+import {
+  handleStreamRequest,
+  hasDirectStreamAuth,
+  isValidVideoId,
+  prewarmVideo,
+} from './services/streamService';
+
+// Warm lightweight Innertube metadata client once on startup (~170ms)
+getFastInnertube().catch(() => {});
 
 // --- Configuration ---
 const DEFAULT_ORIGINS = [
@@ -114,6 +122,7 @@ app.get('/api/health', (_req, res) => {
     discordAuthEnabled: Boolean(
       process.env.DISCORD_CLIENT_ID && process.env.DISCORD_CLIENT_ID !== 'YOUR_DISCORD_CLIENT_ID'
     ),
+    directStreamAvailable: hasDirectStreamAuth(),
     timestamp: Date.now(),
   });
 });
@@ -846,6 +855,7 @@ io.on('connection', (socket: Socket) => {
 
     if (!room.currentVideoId && room.queue.length > 0) {
       const firstTrack = room.queue.shift()!;
+      io.to(roomId).emit('queue_updated', room.queue);
       await ensureResolved(firstTrack);
       if (isValidVideoId(firstTrack.videoId)) {
         const sync = roomManager.setPlaying(room, {
@@ -855,6 +865,8 @@ io.on('connection', (socket: Socket) => {
         });
         io.to(roomId).emit('sync:state', sync);
       }
+      prewarmNextInQueue(room);
+      return;
     }
 
     io.to(roomId).emit('queue_updated', room.queue);
