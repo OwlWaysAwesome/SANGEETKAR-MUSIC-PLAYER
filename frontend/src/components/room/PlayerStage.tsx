@@ -4,6 +4,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  CornerDownLeft,
   Disc3,
   Link2,
   ListMusic,
@@ -26,6 +27,13 @@ import type { ActiveIdentity } from '../../context/AuthContext';
 import type { RoomUser, Track, TrackSuggestion } from '../../types/room';
 
 type DeckMode = 'timeline' | 'requests';
+
+interface TimelineEntry {
+  stableKey: string;
+  track: Track;
+  role: 'history' | 'current' | 'queue';
+  index: number;
+}
 
 interface PlayerStageProps {
   currentTrack: Track | null;
@@ -55,6 +63,7 @@ interface PlayerStageProps {
   onPlayTrack: (track: Track) => void;
   onPlayNext: () => void;
   onPlayPrevious: () => void;
+  onSuggestTrack: (track: Track) => void;
   onUnlockAudio: () => void;
   onOpenSearch: () => void;
   onToggleLyrics: () => void;
@@ -65,6 +74,7 @@ interface PlayerStageProps {
   onApproveSuggestion: (suggestionId: string, playNext?: boolean) => void;
   onRejectSuggestion: (suggestionId: string) => void;
   onParallaxMove?: (nx: number, ny: number) => void;
+  onToast?: (msg: string, type?: 'success' | 'error' | 'info' | 'warning') => void;
 }
 
 function triggerHaptic(ms = 10) {
@@ -77,8 +87,12 @@ function triggerHaptic(ms = 10) {
   }
 }
 
-function getCardThumb(track: Track | null, isCurrent: boolean, currentThumbUrl: string | null): string {
-  if (isCurrent && currentThumbUrl) return currentThumbUrl;
+function getCardThumb(
+  track: Track | null,
+  isCurrentPlaying: boolean,
+  currentThumbUrl: string | null
+): string {
+  if (isCurrentPlaying && currentThumbUrl) return currentThumbUrl;
   if (!track) return '';
   if (track.thumbnail) return track.thumbnail;
   if (track.videoId) return `https://img.youtube.com/vi/${track.videoId}/hqdefault.jpg`;
@@ -113,6 +127,7 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
   onPlayTrack,
   onPlayNext,
   onPlayPrevious,
+  onSuggestTrack,
   onUnlockAudio,
   onOpenSearch,
   onToggleLyrics,
@@ -123,38 +138,76 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
   onApproveSuggestion,
   onRejectSuggestion,
   onParallaxMove,
+  onToast,
 }) => {
   const [deckMode, setDeckMode] = useState<DeckMode>('timeline');
+  const [browseOffset, setBrowseOffset] = useState(0);
   const [cardFlipped, setCardFlipped] = useState(false);
   const [vinylMode, setVinylMode] = useState(false);
   const [requestIndex, setRequestIndex] = useState(0);
-  const [hoveredSlot, setHoveredSlot] = useState<number | null>(null);
+  const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   const [dragX, setDragX] = useState(0);
   const [isDraggingDeck, setIsDraggingDeck] = useState(false);
   const [rippleKey, setRippleKey] = useState(0);
 
   const stageRef = useRef<HTMLDivElement>(null);
   const deckPlaneRef = useRef<HTMLDivElement>(null);
-  const dragStartRef = useRef<{ x: number; y: number; active: boolean }>({
-    x: 0,
-    y: 0,
-    active: false,
-  });
+  const dragStateRef = useRef<{
+    x: number;
+    y: number;
+    active: boolean;
+    moved: boolean;
+    pointerId: number | null;
+  }>({ x: 0, y: 0, active: false, moved: false, pointerId: null });
   const wheelLockRef = useRef<number>(0);
   const prevReactionCountRef = useRef<number>(0);
+  const suppressClickUntilRef = useRef<number>(0);
 
   const showAutoplayOverlay = Boolean(videoId && roomStatus === 'playing' && autoplayBlocked);
+
+  // Build ONE continuous ordered timeline with STABLE keys so cards glide smoothly in 3D without remounting!
+  const { timeline, playingIdx } = useMemo(() => {
+    const raw: Array<{ track: Track; role: 'history' | 'current' | 'queue' }> = [];
+    for (const h of history) raw.push({ track: h, role: 'history' });
+    const pIdx = raw.length;
+    if (currentTrack) raw.push({ track: currentTrack, role: 'current' });
+    for (const q of queue) raw.push({ track: q, role: 'queue' });
+
+    const seen = new Map<string, number>();
+    const entries: TimelineEntry[] = raw.map((item, idx) => {
+      const base = item.track.id || item.track.videoId || item.track.title;
+      const count = seen.get(base) || 0;
+      seen.set(base, count + 1);
+      return {
+        stableKey: count === 0 ? base : `${base}#${count}`,
+        track: item.track,
+        role: item.role,
+        index: idx,
+      };
+    });
+
+    return { timeline: entries, playingIdx: currentTrack ? pIdx : 0 };
+  }, [history, currentTrack, queue]);
+
+  // Snap browseOffset back to live playing track whenever the room switches to a new song
+  useEffect(() => {
+    setBrowseOffset(0);
+    setCardFlipped(false);
+  }, [videoId]);
+
+  // Clamp browseOffset within available history/queue bounds
+  const minOffset = -history.length;
+  const maxOffset = currentTrack ? queue.length : Math.max(0, timeline.length - 1);
+  const safeBrowseOffset = Math.max(minOffset, Math.min(maxOffset, browseOffset));
+  const focusedTimelineIdx = Math.max(
+    0,
+    Math.min(timeline.length - 1, playingIdx + safeBrowseOffset)
+  );
+  const isBrowsingOtherTrack = Boolean(currentTrack) && safeBrowseOffset !== 0;
 
   // Clamp requestIndex if suggestions shrink
   const safeRequestIndex =
     suggestions.length > 0 ? Math.min(requestIndex, suggestions.length - 1) : 0;
-
-  // Reset card flip when track disappears
-  useEffect(() => {
-    if (!currentTrack && !videoId) {
-      setCardFlipped(false);
-    }
-  }, [currentTrack, videoId]);
 
   // Trigger subtle listener avatar presence ripple whenever a new reaction lands
   useEffect(() => {
@@ -172,11 +225,11 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
       const plane = deckPlaneRef.current;
       if (!el || !plane) return;
       const rect = el.getBoundingClientRect();
-      const nx = ((e.clientX - rect.left) / rect.width - 0.5) * 2; // -1..1
-      const ny = ((e.clientY - rect.top) / rect.height - 0.5) * 2; // -1..1
+      const nx = ((e.clientX - rect.left) / rect.width - 0.5) * 2;
+      const ny = ((e.clientY - rect.top) / rect.height - 0.5) * 2;
 
-      const rotY = (nx * 4.2).toFixed(2);
-      const rotX = (-ny * 3.4).toFixed(2);
+      const rotY = (nx * 3.8).toFixed(2);
+      const rotX = (-ny * 2.8).toFixed(2);
       plane.style.transform = `rotateX(${rotX}deg) rotateY(${rotY}deg)`;
       onParallaxMove?.(nx, ny);
     },
@@ -190,141 +243,228 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
     onParallaxMove?.(0, 0);
   }, [onParallaxMove]);
 
-  // Build Timeline 3D Cover-Flow slots: [-2, -1] history, [0] current, [+1, +2] queue
-  const timelineSlots = useMemo(() => {
-    const items: Array<{ slot: number; track: Track; role: 'history' | 'current' | 'queue' }> = [];
-    const hLen = history.length;
-    if (hLen >= 2) items.push({ slot: -2, track: history[hLen - 2], role: 'history' });
-    if (hLen >= 1) items.push({ slot: -1, track: history[hLen - 1], role: 'history' });
-    if (currentTrack) items.push({ slot: 0, track: currentTrack, role: 'current' });
-    if (queue.length >= 1) items.push({ slot: 1, track: queue[0], role: 'queue' });
-    if (queue.length >= 2) items.push({ slot: 2, track: queue[1], role: 'queue' });
-    return items;
-  }, [history, currentTrack, queue]);
-
-  // Build Requests 3D Cover-Flow slots around safeRequestIndex
-  const requestSlots = useMemo(() => {
-    const items: Array<{ slot: number; suggestion: TrackSuggestion }> = [];
-    for (let offset = -2; offset <= 2; offset++) {
-      const idx = safeRequestIndex + offset;
-      if (idx >= 0 && idx < suggestions.length) {
-        items.push({ slot: offset, suggestion: suggestions[idx] });
-      }
+  // Visible window [-3..+3] around focused index (slot ±3 is opacity 0 for buttery slide-in/out!)
+  const visibleTimelineCards = useMemo(() => {
+    if (timeline.length === 0) return [];
+    const list: Array<TimelineEntry & { slot: number }> = [];
+    const start = Math.max(0, focusedTimelineIdx - 3);
+    const end = Math.min(timeline.length - 1, focusedTimelineIdx + 3);
+    for (let i = start; i <= end; i++) {
+      list.push({ ...timeline[i], slot: i - focusedTimelineIdx });
     }
-    return items;
+    return list;
+  }, [timeline, focusedTimelineIdx]);
+
+  const visibleRequestCards = useMemo(() => {
+    if (suggestions.length === 0) return [];
+    const list: Array<{ slot: number; idx: number; suggestion: TrackSuggestion }> = [];
+    const start = Math.max(0, safeRequestIndex - 3);
+    const end = Math.min(suggestions.length - 1, safeRequestIndex + 3);
+    for (let i = start; i <= end; i++) {
+      list.push({ slot: i - safeRequestIndex, idx: i, suggestion: suggestions[i] });
+    }
+    return list;
   }, [suggestions, safeRequestIndex]);
 
-  const stepDeck = useCallback(
-    (direction: 'next' | 'prev') => {
+  // Browse one step left or right — NEVER changes playback!
+  const browseStep = useCallback(
+    (delta: number) => {
       if (deckMode === 'requests') {
         if (suggestions.length <= 1) return;
         setRequestIndex((prev) => {
-          const clamped = Math.min(prev, suggestions.length - 1);
-          const next =
-            direction === 'next'
-              ? Math.min(suggestions.length - 1, clamped + 1)
-              : Math.max(0, clamped - 1);
-          if (next !== clamped) triggerHaptic(8);
+          const cur = Math.min(prev, suggestions.length - 1);
+          const next = Math.max(0, Math.min(suggestions.length - 1, cur + delta));
+          if (next !== cur) triggerHaptic(8);
           return next;
         });
         return;
       }
 
-      if (!canControl) return;
-      if (direction === 'next' && queue.length > 0) {
-        triggerHaptic(12);
-        setCardFlipped(false);
-        onPlayNext();
-      } else if (direction === 'prev' && history.length > 0) {
-        triggerHaptic(12);
-        setCardFlipped(false);
-        onPlayPrevious();
-      }
+      if (timeline.length <= 1) return;
+      setCardFlipped(false);
+      setBrowseOffset((prev) => {
+        const clampedPrev = Math.max(minOffset, Math.min(maxOffset, prev));
+        const next = Math.max(minOffset, Math.min(maxOffset, clampedPrev + delta));
+        if (next !== clampedPrev) triggerHaptic(8);
+        return next;
+      });
     },
-    [deckMode, suggestions.length, canControl, queue.length, history.length, onPlayNext, onPlayPrevious]
+    [deckMode, suggestions.length, timeline.length, minOffset, maxOffset]
   );
 
-  // Swipe / Drag gesture handlers on the 3D deck
+  // Triggered ONLY when user explicitly taps the ALREADY-CENTERED cover!
+  const handleCenterCardTap = useCallback(
+    (entry: TimelineEntry) => {
+      if (Date.now() < suppressClickUntilRef.current) return;
+
+      if (entry.role === 'current') {
+        if (canControl && !showAutoplayOverlay) {
+          onTogglePlay();
+        }
+        return;
+      }
+
+      // User stopped on a history/queue card and tapped its cover again -> switch track!
+      if (canControl) {
+        triggerHaptic(14);
+        setCardFlipped(false);
+        setBrowseOffset(0);
+        if (safeBrowseOffset === -1) {
+          onPlayPrevious();
+        } else if (safeBrowseOffset === 1) {
+          onPlayNext();
+        } else {
+          onPlayTrack(entry.track);
+        }
+      } else {
+        // Non-host listener in Host-Only room -> suggest that track!
+        onSuggestTrack(entry.track);
+        onToast?.(`Suggested "${entry.track.title}" for room vote`, 'success');
+      }
+    },
+    [
+      canControl,
+      showAutoplayOverlay,
+      onTogglePlay,
+      safeBrowseOffset,
+      onPlayPrevious,
+      onPlayNext,
+      onPlayTrack,
+      onSuggestTrack,
+      onToast,
+    ]
+  );
+
+  // Pointer drag / swipe gesture on the 3D deck (browses smoothly WITHOUT changing track)
   const handleDeckPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (cardFlipped) return;
-    // Do not hijack button clicks
-    if ((e.target as HTMLElement)?.closest('button, input, a')) return;
-    dragStartRef.current = { x: e.clientX, y: e.clientY, active: true };
-    setIsDraggingDeck(true);
-    setDragX(0);
+    if ((e.target as HTMLElement)?.closest('[data-no-drag="true"]')) return;
+    dragStateRef.current = {
+      x: e.clientX,
+      y: e.clientY,
+      active: true,
+      moved: false,
+      pointerId: e.pointerId,
+    };
   };
 
   const handleDeckPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragStartRef.current.active) return;
-    const dx = e.clientX - dragStartRef.current.x;
-    const dy = e.clientY - dragStartRef.current.y;
-    if (Math.abs(dy) > Math.abs(dx) + 28 && Math.abs(dx) < 16) {
-      dragStartRef.current.active = false;
-      setIsDraggingDeck(false);
-      setDragX(0);
+    const st = dragStateRef.current;
+    if (!st.active) return;
+    const dx = e.clientX - st.x;
+    const dy = e.clientY - st.y;
+
+    // Abort horizontal swipe if user is scrolling vertically
+    if (!st.moved && Math.abs(dy) > Math.abs(dx) + 12 && Math.abs(dy) > 14) {
+      st.active = false;
       return;
     }
-    // Rubber-band clamp
-    const clamped = Math.max(-120, Math.min(120, dx * 0.65));
-    setDragX(clamped);
+
+    if (!st.moved && Math.abs(dx) > 8) {
+      st.moved = true;
+      setIsDraggingDeck(true);
+    }
+
+    if (st.moved) {
+      const clamped = Math.max(-140, Math.min(140, dx * 0.72));
+      setDragX(clamped);
+    }
   };
 
   const finishDeckDrag = () => {
-    if (!dragStartRef.current.active) return;
-    dragStartRef.current.active = false;
+    const st = dragStateRef.current;
+    if (!st.active) return;
+    const didMove = st.moved;
+    st.active = false;
+    st.moved = false;
     setIsDraggingDeck(false);
-    if (dragX <= -48) {
-      stepDeck('next');
-    } else if (dragX >= 48) {
-      stepDeck('prev');
+
+    if (didMove) {
+      suppressClickUntilRef.current = Date.now() + 180;
+      if (dragX <= -44) {
+        browseStep(1);
+      } else if (dragX >= 44) {
+        browseStep(-1);
+      }
     }
     setDragX(0);
   };
 
-  // Debounced horizontal trackpad / shift-wheel flick navigation
+  // Smooth horizontal wheel / trackpad browse (does NOT change playing track!)
   const handleDeckWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     if (cardFlipped) return;
     const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.shiftKey ? e.deltaY : 0;
-    if (Math.abs(delta) < 28) return;
+    if (Math.abs(delta) < 22) return;
     const now = Date.now();
-    if (now - wheelLockRef.current < 480) return;
+    if (now - wheelLockRef.current < 320) return;
     wheelLockRef.current = now;
-    stepDeck(delta > 0 ? 'next' : 'prev');
+    browseStep(delta > 0 ? 1 : -1);
   };
 
   /**
-   * Computes true CSS 3D Cover-Flow transform for slot offsets -2, -1, 0, +1, +2
+   * Computes true CSS 3D Cover-Flow transform for slot offsets -3..+3.
+   * Smoothly interpolates dragX during active swipes for silky physical feel.
    */
-  const getSlotStyle = (slot: number, isHovered: boolean, isFlippedCenter: boolean): React.CSSProperties => {
-    const abs = Math.abs(slot);
-    const sign = slot < 0 ? -1 : 1;
+  const getSlotStyle = (
+    slot: number,
+    isHovered: boolean,
+    isFlippedCenter: boolean
+  ): React.CSSProperties => {
+    const dragShift = dragX / 170; // normalized -0.82 .. +0.82
+    const effSlot = slot + dragShift;
+    const abs = Math.abs(effSlot);
+    const sign = effSlot < 0 ? -1 : effSlot > 0 ? 1 : 0;
 
-    if (slot === 0) {
-      const tx = dragX;
-      const ry = dragX * 0.045;
+    // Hidden periphery slots (±3) for seamless fade-in / fade-out without popping
+    if (Math.abs(slot) >= 3) {
+      const edgeSign = slot < 0 ? -1 : 1;
       return {
-        transform: `translate3d(${tx}px, 0px, 28px) rotateY(${ry}deg) scale(1)`,
+        transform: `translate3d(${edgeSign * 145}%, 16px, -310px) rotateY(${-edgeSign * 48}deg) scale(0.58)`,
+        zIndex: 1,
+        opacity: 0,
+        pointerEvents: 'none',
+      };
+    }
+
+    if (slot === 0 && !isDraggingDeck) {
+      return {
+        transform: 'translate3d(0px, 0px, 32px) rotateY(0deg) scale(1)',
         zIndex: 30,
         opacity: 1,
       };
     }
 
-    const fanSpread = isFlippedCenter ? 14 : 0;
-    const basePct = abs === 1 ? 60 + fanSpread : 104 + fanSpread;
-    const tx = `calc(${sign * basePct}% + ${dragX * (abs === 1 ? 0.45 : 0.25)}px)`;
-    const tz = abs === 1 ? (isHovered ? -58 : -112) : isHovered ? -170 : -224;
-    const ry = sign * -(abs === 1 ? (isHovered ? 22 : 33) : isHovered ? 35 : 44);
-    const scale = abs === 1 ? (isHovered ? 0.89 : 0.84) : isHovered ? 0.74 : 0.69;
-    const yShift = abs === 1 ? (isHovered ? -4 : 6) : 12;
+    const fanSpread = isFlippedCenter && slot !== 0 ? 16 : 0;
+    const hoverLift = isHovered && slot !== 0 && !isDraggingDeck;
 
-    const baseOpacity = abs === 1 ? (isHovered ? 0.94 : 0.72) : isHovered ? 0.6 : 0.38;
-    const opacity = isFlippedCenter ? baseOpacity * 0.45 : baseOpacity;
+    // Smooth continuous Cover-Flow curve matching the reference image's tight 3D fan
+    const xPct =
+      abs <= 1
+        ? sign * (abs * (64 + fanSpread))
+        : sign * (64 + fanSpread + (abs - 1) * 44);
+    const tz =
+      abs <= 1
+        ? 32 - abs * (hoverLift ? 86 : 138)
+        : -(hoverLift ? 156 : 216) - (abs - 1) * 65;
+    const ry = -sign * Math.min(44, abs <= 1 ? abs * (hoverLift ? 22 : 32) : 32 + (abs - 1) * 10);
+    const scale = Math.max(
+      0.64,
+      abs <= 1 ? 1 - abs * (hoverLift ? 0.1 : 0.16) : 0.84 - (abs - 1) * 0.14
+    );
+    const yPx = abs <= 1 ? abs * (hoverLift ? 0 : 6) : 6 + (abs - 1) * 6;
+
+    const baseOpacity =
+      abs <= 1 ? 1 - abs * (hoverLift ? 0.08 : 0.26) : Math.max(0.24, 0.74 - (abs - 1) * 0.36);
+    const opacity = isFlippedCenter && slot !== 0 ? baseOpacity * 0.4 : baseOpacity;
+    const brightness =
+      slot === 0 ? 1 : hoverLift ? 1.04 : abs <= 1 ? 0.78 : 0.54;
 
     return {
-      transform: `translate3d(${tx}, ${yShift}px, ${tz}px) rotateY(${ry}deg) scale(${scale})`,
-      zIndex: abs === 1 ? 20 : 10,
+      transform: `translate3d(${xPct.toFixed(2)}%, ${yPx.toFixed(1)}px, ${tz.toFixed(1)}px) rotateY(${ry.toFixed(2)}deg) scale(${scale.toFixed(3)})`,
+      zIndex: Math.round(30 - Math.abs(slot) * 10),
       opacity,
-      filter: isHovered ? 'brightness(1.06)' : abs === 1 ? 'brightness(0.76)' : 'brightness(0.56)',
+      filter: `brightness(${brightness})`,
+      transition: isDraggingDeck ? 'none' : undefined,
     };
   };
 
@@ -332,18 +472,18 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
   const extraListeners = Math.max(0, users.length - visibleListeners.length);
 
   const canStepPrev =
-    deckMode === 'requests' ? safeRequestIndex > 0 : canControl && history.length > 0;
+    deckMode === 'requests' ? safeRequestIndex > 0 : safeBrowseOffset > minOffset;
   const canStepNext =
     deckMode === 'requests'
       ? safeRequestIndex < suggestions.length - 1
-      : canControl && queue.length > 0;
+      : safeBrowseOffset < maxOffset;
 
   return (
     <section
       ref={stageRef}
       onPointerMove={handleStagePointerMove}
       onPointerLeave={handleStagePointerLeave}
-      className="flex-1 min-h-0 w-full flex flex-col items-center justify-between relative z-10 px-4 sm:px-6 md:px-8 pt-1 pb-1 select-none"
+      className="flex-1 min-h-0 w-full flex flex-col items-center justify-between relative px-4 sm:px-6 pt-1 pb-1 select-none overflow-hidden"
     >
       <ReactionOverlay reactions={reactions} />
 
@@ -351,7 +491,7 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
           FULL-STAGE CINEMA LYRICS VIEW (Expanded Karaoke Mode)
           ================================================================ */}
       {showLyrics && (currentTrack || videoId) ? (
-        <div className="w-full max-w-3xl flex-1 min-h-0 my-1 flex flex-col glass-panel rounded-[26px] overflow-hidden">
+        <div className="w-full max-w-2xl flex-1 min-h-0 my-1 flex flex-col glass-panel rounded-[26px] overflow-hidden">
           <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-white/[0.08] shrink-0">
             <div className="flex items-center gap-3 min-w-0">
               {thumbnailUrl && (
@@ -395,9 +535,9 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
       ) : (
         <>
           {/* ================================================================
-              TOP STAGE MICRO-BAR: Timeline / Requests Switcher + Stage Lenses
+              TOP STAGE MICRO-BAR: Timeline / Requests Switcher + Lenses
               ================================================================ */}
-          <div className="w-full max-w-2xl flex items-center justify-center gap-2 shrink-0 z-20 pt-0.5">
+          <div className="w-full flex flex-wrap items-center justify-center gap-2 shrink-0 z-20 pt-0.5">
             {/* Timeline | Requests 3D Deck Mode Switcher */}
             <div className="glass-pill p-0.5 rounded-full flex items-center gap-0.5">
               <button
@@ -442,8 +582,8 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
               </button>
             </div>
 
-            {/* Stage Lens Controls (Card-Flip Lyrics + Peeking Vinyl Lens) */}
-            {deckMode === 'timeline' && (currentTrack || videoId) && (
+            {/* Stage Lens Controls (only when centered on live playing track) */}
+            {deckMode === 'timeline' && (currentTrack || videoId) && !isBrowsingOtherTrack && (
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
@@ -453,15 +593,13 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                   }}
                   aria-pressed={cardFlipped}
                   className={`glass-pill h-7 px-2.5 rounded-full text-[11px] font-medium flex items-center gap-1.5 cursor-pointer ${
-                    cardFlipped ? 'text-white ring-1 ring-white/25 bg-white/14' : 'text-white/75 hover:text-white'
+                    cardFlipped
+                      ? 'text-white ring-1 ring-white/25 bg-white/14'
+                      : 'text-white/75 hover:text-white'
                   }`}
-                  title={cardFlipped ? 'Flip card back to artwork' : 'Flip center card to live lyrics'}
+                  title={cardFlipped ? 'Flip card back to cover' : 'Flip center card for live lyrics'}
                 >
-                  {cardFlipped ? (
-                    <RotateCw className="w-3 h-3" />
-                  ) : (
-                    <Mic2 className="w-3 h-3" />
-                  )}
+                  {cardFlipped ? <RotateCw className="w-3 h-3" /> : <Mic2 className="w-3 h-3" />}
                   <span className="hidden sm:inline">{cardFlipped ? 'Cover' : 'Flip Lyrics'}</span>
                 </button>
 
@@ -474,7 +612,9 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                   }}
                   aria-pressed={vinylMode}
                   className={`glass-pill h-7 px-2.5 rounded-full text-[11px] font-medium flex items-center gap-1.5 cursor-pointer ${
-                    vinylMode ? 'text-white ring-1 ring-white/25 bg-white/14' : 'text-white/75 hover:text-white'
+                    vinylMode
+                      ? 'text-white ring-1 ring-white/25 bg-white/14'
+                      : 'text-white/75 hover:text-white'
                   }`}
                   title={vinylMode ? 'Hide vinyl record' : 'Toggle spinning vinyl record'}
                 >
@@ -483,36 +623,51 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                 </button>
               </div>
             )}
+
+            {/* Quick Snap-Back Pill when browsing away from Now Playing */}
+            {deckMode === 'timeline' && isBrowsingOtherTrack && (
+              <button
+                type="button"
+                onClick={() => {
+                  setBrowseOffset(0);
+                  triggerHaptic(8);
+                }}
+                className="glass-pill h-7 px-3 rounded-full text-[11px] font-medium text-white flex items-center gap-1.5 cursor-pointer"
+              >
+                <CornerDownLeft className="w-3 h-3 text-white/70" />
+                <span>Now Playing</span>
+              </button>
+            )}
           </div>
 
           {/* ================================================================
               CENTER 3D SPATIAL COVER-FLOW STAGE
               ================================================================ */}
-          <div className="flex-1 min-h-0 w-full flex items-center justify-center relative">
+          <div className="flex-1 min-h-0 w-full flex items-center justify-center relative py-2">
             {/* Soft GPU-composited Breathing Ambient Halo */}
-            {(currentTrack || (deckMode === 'requests' && suggestions.length > 0)) && (
+            {(timeline.length > 0 || (deckMode === 'requests' && suggestions.length > 0)) && (
               <div
                 aria-hidden="true"
-                className={`stage-aura pointer-events-none absolute w-[280px] h-[280px] sm:w-[360px] sm:h-[360px] rounded-full ${
+                className={`stage-aura pointer-events-none absolute w-[240px] h-[240px] sm:w-[320px] sm:h-[320px] rounded-full ${
                   !isPlaying && deckMode === 'timeline' ? 'stage-aura-paused' : ''
                 }`}
               />
             )}
 
             {/* EMPTY TIMELINE STATE */}
-            {deckMode === 'timeline' && !currentTrack && !videoId ? (
+            {deckMode === 'timeline' && timeline.length === 0 ? (
               <div className="flex flex-col items-center text-center max-w-md px-4 z-10">
-                <div className="spatial-monolith w-44 h-52 sm:w-52 sm:h-60 rounded-[28px] p-4 flex flex-col items-center justify-between mb-6">
+                <div className="spatial-monolith w-44 sm:w-52 rounded-[26px] p-3.5 flex flex-col gap-3 mb-5">
                   <div
-                    className="w-full aspect-square rounded-[20px] flex items-center justify-center ring-1 ring-white/10"
+                    className="w-full aspect-square rounded-[18px] flex items-center justify-center ring-1 ring-white/10"
                     style={{
                       background:
                         'radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--ambient-primary) 34%, transparent), rgba(8,9,16,0.8))',
                     }}
                   >
-                    <Disc3 className="w-12 h-12 text-white/55" strokeWidth={1.4} />
+                    <Disc3 className="w-11 h-11 text-white/55" strokeWidth={1.4} />
                   </div>
-                  <div className="flex items-center gap-1.5 text-[11px] text-white/45">
+                  <div className="flex items-center justify-center gap-1.5 text-[11px] text-white/45 pb-0.5">
                     <BrandMark className="w-3.5 h-3.5 opacity-80" />
                     <span>Sangeetkar</span>
                   </div>
@@ -521,9 +676,9 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                 <h1 className="text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-[#f5f6fa] text-balance">
                   The room is quiet
                 </h1>
-                <p className="text-xs sm:text-sm text-[var(--ink-secondary)] mt-2 max-w-[310px] leading-relaxed">
+                <p className="text-xs sm:text-sm text-[var(--ink-secondary)] mt-2 max-w-[300px] leading-relaxed">
                   {canControl
-                    ? 'Search any song or paste a Spotify, YouTube, or Apple Music link to light up the 3D stage.'
+                    ? 'Search any song or paste a Spotify, YouTube, or Apple Music link to light up the 3D deck.'
                     : 'Suggest a song or paste a playlist link — room votes or the host will kick off playback.'}
                 </p>
 
@@ -549,9 +704,9 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
             ) : deckMode === 'requests' && suggestions.length === 0 ? (
               /* EMPTY REQUESTS 3D CARD STATE */
               <div className="flex flex-col items-center text-center max-w-sm px-4 z-10">
-                <div className="spatial-monolith w-56 sm:w-64 rounded-[28px] p-6 flex flex-col items-center gap-3">
-                  <div className="w-14 h-14 rounded-2xl glass-pill flex items-center justify-center text-white/60">
-                    <Send className="w-6 h-6" strokeWidth={1.6} />
+                <div className="spatial-monolith w-56 sm:w-64 rounded-[26px] p-5 flex flex-col items-center gap-3">
+                  <div className="w-12 h-12 rounded-2xl glass-pill flex items-center justify-center text-white/60">
+                    <Send className="w-5 h-5" strokeWidth={1.6} />
                   </div>
                   <h2 className="text-base font-semibold text-[#f5f6fa]">No requests in the deck</h2>
                   <p className="text-xs text-[var(--ink-secondary)] leading-relaxed">
@@ -568,23 +723,24 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                 </div>
               </div>
             ) : (
-              /* ACTIVE 3D SPATIAL COVER-FLOW CAROUSEL (Timeline OR Requests) */
+              /* ACTIVE 3D SPATIAL COVER-FLOW CAROUSEL (Browse freely; tap centered cover again to play!) */
               <div
                 onPointerDown={handleDeckPointerDown}
                 onPointerMove={handleDeckPointerMove}
                 onPointerUp={finishDeckDrag}
                 onPointerCancel={finishDeckDrag}
                 onWheel={handleDeckWheel}
-                className="spatial-stage relative w-full h-full flex items-center justify-center overflow-visible touch-pan-y"
+                className="spatial-stage relative w-full h-full flex items-center justify-center touch-pan-y cursor-grab active:cursor-grabbing"
               >
-                {/* Left / Right Subtle Desktop Nav Arrows */}
+                {/* Left / Right Subtle Browse Arrows (Browse only — never skips track!) */}
                 {canStepPrev && (
                   <button
                     type="button"
-                    onClick={() => stepDeck('prev')}
-                    className="hidden sm:flex glass-pill w-9 h-9 rounded-full items-center justify-center text-white/75 hover:text-white absolute left-1 lg:left-4 z-40 cursor-pointer"
-                    aria-label={deckMode === 'requests' ? 'Previous request' : 'Previous track'}
-                    title={deckMode === 'requests' ? 'Previous request' : 'Previous track'}
+                    data-no-drag="true"
+                    onClick={() => browseStep(-1)}
+                    className="hidden sm:flex glass-pill w-9 h-9 rounded-full items-center justify-center text-white/75 hover:text-white absolute left-2 lg:left-4 z-40 cursor-pointer"
+                    aria-label={deckMode === 'requests' ? 'Previous request' : 'Browse previous'}
+                    title={deckMode === 'requests' ? 'Previous request' : 'Browse history'}
                   >
                     <ChevronLeft className="w-4 h-4" />
                   </button>
@@ -593,228 +749,219 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                 {canStepNext && (
                   <button
                     type="button"
-                    onClick={() => stepDeck('next')}
-                    className="hidden sm:flex glass-pill w-9 h-9 rounded-full items-center justify-center text-white/75 hover:text-white absolute right-1 lg:right-4 z-40 cursor-pointer"
-                    aria-label={deckMode === 'requests' ? 'Next request' : 'Next track'}
-                    title={deckMode === 'requests' ? 'Next request' : 'Next track'}
+                    data-no-drag="true"
+                    onClick={() => browseStep(1)}
+                    className="hidden sm:flex glass-pill w-9 h-9 rounded-full items-center justify-center text-white/75 hover:text-white absolute right-2 lg:right-4 z-40 cursor-pointer"
+                    aria-label={deckMode === 'requests' ? 'Next request' : 'Browse next'}
+                    title={deckMode === 'requests' ? 'Next request' : 'Browse up next'}
                   >
                     <ChevronRight className="w-4 h-4" />
                   </button>
                 )}
 
+                {/* Tightly proportioned portrait monolith stage (eliminates dead inner whitespace!) */}
                 <div
                   ref={deckPlaneRef}
-                  className="spatial-deck-plane relative w-[min(64vw,244px)] sm:w-[264px] lg:w-[276px] xl:w-[288px] h-[min(45dvh,328px)] sm:h-[min(49dvh,372px)] lg:h-[min(52dvh,396px)]"
+                  className="spatial-deck-plane relative w-[min(62vw,236px)] sm:w-[248px] lg:w-[264px] h-[min(43dvh,316px)] sm:h-[336px] lg:h-[354px]"
                 >
                   {/* ======================== TIMELINE 3D CARDS ======================== */}
                   {deckMode === 'timeline' &&
-                    timelineSlots.map(({ slot, track, role }) => {
+                    visibleTimelineCards.map((entry) => {
+                      const { slot, track, role, stableKey } = entry;
                       const isCenter = slot === 0;
-                      const isHovered = hoveredSlot === slot;
-                      const cardThumb = getCardThumb(track, isCenter, thumbnailUrl);
+                      const isLiveTrack = role === 'current';
+                      const isHovered = hoveredKey === stableKey;
+                      const cardThumb = getCardThumb(track, isLiveTrack, thumbnailUrl);
                       const slotStyle = getSlotStyle(slot, isHovered, cardFlipped);
-                      const cardKey = `${role}-${track.id || track.videoId}-${slot}`;
+                      const showBackFace = isCenter && isLiveTrack && cardFlipped;
 
-                      if (!isCenter) {
-                        return (
-                          <button
-                            key={cardKey}
-                            type="button"
-                            onMouseEnter={() => setHoveredSlot(slot)}
-                            onMouseLeave={() => setHoveredSlot(null)}
-                            onClick={() => {
-                              if (!canControl) return;
-                              triggerHaptic(12);
-                              setCardFlipped(false);
-                              if (slot === -1) onPlayPrevious();
-                              else if (slot === 1) onPlayNext();
-                              else onPlayTrack(track);
-                            }}
-                            style={slotStyle}
-                            aria-label={`${role === 'history' ? 'Replay' : 'Play'} ${track.title}`}
-                            className={`spatial-card-slot spatial-monolith-wing absolute inset-0 rounded-[24px] sm:rounded-[26px] p-3 sm:p-3.5 flex flex-col text-left overflow-hidden ${
-                              canControl ? 'cursor-pointer' : 'cursor-default'
-                            } ${Math.abs(slot) === 2 ? 'hidden sm:flex' : 'flex'}`}
-                          >
-                            {/* Wing Role Pill */}
-                            <div className="flex items-center justify-between mb-2 shrink-0">
-                              <span className="font-mono-num text-[9.5px] uppercase tracking-[0.14em] text-white/50">
-                                {role === 'history'
-                                  ? slot === -1
-                                    ? 'Played'
-                                    : 'Earlier'
-                                  : slot === 1
-                                  ? 'Up Next'
-                                  : 'In Queue'}
-                              </span>
-                              {track.durationText && (
-                                <span className="font-mono-num text-[9.5px] text-white/40">
-                                  {track.durationText}
-                                </span>
-                              )}
-                            </div>
+                      const badgeText = isLiveTrack
+                        ? isPlaying
+                          ? 'Playing'
+                          : 'Paused'
+                        : role === 'history'
+                        ? 'Played'
+                        : 'Up Next';
 
-                            {/* Wing Cover Art */}
-                            <div className="w-full aspect-square rounded-[16px] overflow-hidden bg-white/[0.05] ring-1 ring-white/10 shrink-0 relative">
-                              {cardThumb ? (
-                                <img
-                                  src={cardThumb}
-                                  alt={track.title}
-                                  className="w-full h-full object-cover"
-                                  draggable={false}
-                                />
-                              ) : (
-                                <div className="w-full h-full flex items-center justify-center">
-                                  <Disc3 className="w-8 h-8 text-white/25" />
-                                </div>
-                              )}
-                              {canControl && isHovered && (
-                                <div className="absolute inset-0 bg-black/45 flex items-center justify-center transition-opacity">
-                                  <div className="w-10 h-10 rounded-full glass-play-ring flex items-center justify-center">
-                                    <Play className="w-4 h-4 text-white fill-current ml-0.5" />
-                                  </div>
-                                </div>
-                              )}
-                            </div>
-
-                            {/* Wing Title & Artist */}
-                            <div className="mt-3 min-w-0 flex-1 flex flex-col justify-between">
-                              <div className="min-w-0">
-                                <p className="text-[13px] font-semibold text-white/90 truncate leading-snug">
-                                  {track.title}
-                                </p>
-                                <p className="text-[11px] text-white/55 truncate mt-0.5">
-                                  {track.author}
-                                </p>
-                              </div>
-                              <div className="flex items-center gap-1.5 text-[10px] text-white/40 pt-1">
-                                <BrandMark className="w-3 h-3 opacity-65 shrink-0" />
-                                <span className="truncate">
-                                  {track.addedBy ? `via ${track.addedBy}` : 'Sangeetkar'}
-                                </span>
-                              </div>
-                            </div>
-                          </button>
-                        );
-                      }
-
-                      /* CENTER HERO OBSIDIAN MONOLITH (with 3D Card-Flip Lyrics & Peeking Vinyl) */
                       return (
                         <div
-                          key="center-monolith"
+                          key={stableKey}
                           style={slotStyle}
-                          className="spatial-card-slot absolute inset-0"
+                          onMouseEnter={() => !isCenter && setHoveredKey(stableKey)}
+                          onMouseLeave={() => setHoveredKey(null)}
+                          onClick={() => {
+                            if (Date.now() < suppressClickUntilRef.current) return;
+                            if (!isCenter) {
+                              // Clicking a wing card smoothly brings it into center WITHOUT changing playback!
+                              browseStep(slot);
+                            }
+                          }}
+                          className={`spatial-card-slot absolute inset-0 ${
+                            Math.abs(slot) === 2 ? 'hidden sm:block' : 'block'
+                          } ${!isCenter ? 'cursor-pointer' : ''}`}
                         >
-                          {/* Peeking Spinning Vinyl Record (slides smoothly out right edge behind card!) */}
-                          <div
-                            aria-hidden="true"
-                            className={`pointer-events-none absolute top-[14%] right-0 w-[68%] aspect-square rounded-full transition-all duration-700 ${
-                              vinylMode && !cardFlipped
-                                ? isPlaying
-                                  ? 'translate-x-[46%] opacity-100 scale-100'
-                                  : 'translate-x-[18%] opacity-85 scale-[0.96]'
-                                : 'translate-x-0 opacity-0 scale-90'
-                            }`}
-                            style={{
-                              transitionTimingFunction: 'var(--ease-out-expo)',
-                              transformOrigin: 'center',
-                              zIndex: -1,
-                            }}
-                          >
+                          {/* Peeking Spinning Vinyl Record (only on centered Live Track when Vinyl lens is active) */}
+                          {isCenter && isLiveTrack && (
                             <div
-                              className={`vinyl-record relative w-full h-full rounded-full flex items-center justify-center ${
-                                !isPlaying ? 'vinyl-record-paused' : ''
+                              aria-hidden="true"
+                              className={`pointer-events-none absolute top-[10%] right-0 w-[68%] aspect-square rounded-full transition-all duration-700 ${
+                                vinylMode && !cardFlipped
+                                  ? isPlaying
+                                    ? 'translate-x-[45%] opacity-100 scale-100'
+                                    : 'translate-x-[16%] opacity-85 scale-[0.96]'
+                                  : 'translate-x-0 opacity-0 scale-90'
                               }`}
+                              style={{
+                                transitionTimingFunction: 'var(--ease-out-expo)',
+                                zIndex: -1,
+                              }}
                             >
-                              {/* Vinyl Center Ambient Label */}
                               <div
-                                className="w-[34%] h-[34%] rounded-full overflow-hidden ring-2 ring-black/80 flex items-center justify-center relative"
-                                style={{
-                                  backgroundColor:
-                                    'color-mix(in srgb, var(--ambient-primary) 72%, #11121a)',
-                                }}
+                                className={`vinyl-record relative w-full h-full rounded-full flex items-center justify-center ${
+                                  !isPlaying ? 'vinyl-record-paused' : ''
+                                }`}
                               >
-                                {cardThumb && (
-                                  <img
-                                    src={cardThumb}
-                                    alt=""
-                                    className="w-full h-full object-cover opacity-85"
-                                    draggable={false}
-                                  />
-                                )}
-                                <span className="absolute w-2.5 h-2.5 rounded-full bg-[#090a10] ring-1 ring-white/25" />
+                                <div
+                                  className="w-[34%] h-[34%] rounded-full overflow-hidden ring-2 ring-black/80 flex items-center justify-center relative"
+                                  style={{
+                                    backgroundColor:
+                                      'color-mix(in srgb, var(--ambient-primary) 72%, #11121a)',
+                                  }}
+                                >
+                                  {cardThumb && (
+                                    <img
+                                      src={cardThumb}
+                                      alt=""
+                                      className="w-full h-full object-cover opacity-85"
+                                      draggable={false}
+                                    />
+                                  )}
+                                  <span className="absolute w-2.5 h-2.5 rounded-full bg-[#090a10] ring-1 ring-white/25" />
+                                </div>
                               </div>
                             </div>
-                          </div>
+                          )}
 
-                          {/* 3D Flip Container: Front = Obsidian Cover Monolith, Back = Live Synced Lyrics */}
-                          <div className={`flip-inner rounded-[26px] sm:rounded-[28px] ${cardFlipped ? 'is-flipped' : ''}`}>
-                            {/* FRONT FACE */}
-                            <div className="flip-face spatial-monolith p-3.5 sm:p-4 flex flex-col overflow-hidden">
-                              {/* Cover Art Frame */}
+                          {/* 3D Flip Wrapper (flips to live synced lyrics when centered live card is flipped) */}
+                          <div
+                            className={`flip-inner rounded-[24px] sm:rounded-[26px] ${
+                              showBackFace ? 'is-flipped' : ''
+                            }`}
+                          >
+                            {/* FRONT FACE: Unified Horizon Monolith Card */}
+                            <div
+                              className={`flip-face ${
+                                isCenter ? 'spatial-monolith' : 'spatial-monolith-wing'
+                              } p-3 sm:p-3.5 flex flex-col overflow-hidden`}
+                            >
+                              {/* Cover Art (aligned on exact same horizon across ALL 5 cards!) */}
                               <div
-                                onClick={canControl && !showAutoplayOverlay ? onTogglePlay : undefined}
-                                className={`relative w-full aspect-square rounded-[18px] sm:rounded-[20px] overflow-hidden bg-[#10121c] ring-1 ring-white/12 shrink-0 ${
-                                  canControl && !showAutoplayOverlay ? 'cursor-pointer' : ''
+                                onClick={(e) => {
+                                  if (!isCenter) return;
+                                  e.stopPropagation();
+                                  handleCenterCardTap(entry);
+                                }}
+                                className={`relative w-full aspect-square rounded-[16px] sm:rounded-[18px] overflow-hidden bg-[#10121c] ring-1 ring-white/12 shrink-0 ${
+                                  isCenter ? 'cursor-pointer group' : ''
                                 }`}
                               >
                                 {cardThumb ? (
                                   <img
                                     src={cardThumb}
-                                    crossOrigin="anonymous"
-                                    onLoad={(e) => {
-                                      if (e.currentTarget.naturalWidth <= 120) {
-                                        onThumbnailError();
-                                      }
-                                    }}
-                                    onError={onThumbnailError}
+                                    crossOrigin={isLiveTrack ? 'anonymous' : undefined}
+                                    onLoad={
+                                      isLiveTrack
+                                        ? (e) => {
+                                            if (e.currentTarget.naturalWidth <= 120) {
+                                              onThumbnailError();
+                                            }
+                                          }
+                                        : undefined
+                                    }
+                                    onError={isLiveTrack ? onThumbnailError : undefined}
                                     alt={track.title}
                                     draggable={false}
-                                    className={`w-full h-full object-cover transition-all duration-700 ${
-                                      isPlaying ? 'scale-[1.03] brightness-100' : 'scale-100 brightness-88'
+                                    className={`w-full h-full object-cover transition-transform duration-700 ${
+                                      isLiveTrack && isPlaying ? 'scale-[1.03]' : 'scale-100'
                                     }`}
                                   />
                                 ) : (
                                   <div className="w-full h-full flex items-center justify-center">
-                                    <Disc3 className="w-16 h-16 text-white/20" />
+                                    <Disc3 className="w-12 h-12 text-white/20" />
                                   </div>
                                 )}
 
-                                {/* Subtle Buffering Glass Pill */}
-                                {isBuffering && !showAutoplayOverlay && (
-                                  <div className="absolute bottom-3 left-1/2 -translate-x-1/2 glass-popover px-3 py-1 rounded-full flex items-center gap-1.5 z-20">
+                                {/* Subtle Floating Corner Status Pill (overlays art — never shifts card horizon!) */}
+                                <div className="absolute top-2.5 left-2.5 glass-popover px-2 py-0.5 rounded-full flex items-center gap-1.5 pointer-events-none">
+                                  {isLiveTrack && (
+                                    <span
+                                      className={`w-1.5 h-1.5 rounded-full ${
+                                        isPlaying ? 'bg-emerald-400' : 'bg-white/45'
+                                      }`}
+                                    />
+                                  )}
+                                  <span className="font-mono-num text-[9.5px] uppercase tracking-[0.11em] text-white/90">
+                                    {badgeText}
+                                  </span>
+                                </div>
+
+                                {/* Tap-Again-to-Play Overlay when user stopped on a History or Queue card */}
+                                {isCenter && !isLiveTrack && (
+                                  <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/25 to-transparent flex flex-col items-center justify-center gap-2 transition-opacity">
+                                    <div className="w-12 h-12 rounded-full glass-play-ring flex items-center justify-center group-hover:scale-105 transition-transform">
+                                      {canControl ? (
+                                        <Play className="w-5 h-5 text-white fill-current ml-0.5" />
+                                      ) : (
+                                        <Send className="w-4 h-4 text-white" />
+                                      )}
+                                    </div>
+                                    <span className="glass-popover px-2.5 py-0.5 rounded-full text-[10.5px] font-medium text-white/95">
+                                      {canControl ? 'Tap to play' : 'Tap to suggest'}
+                                    </span>
+                                  </div>
+                                )}
+
+                                {/* Live Track Buffering Pill */}
+                                {isCenter && isLiveTrack && isBuffering && !showAutoplayOverlay && (
+                                  <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 glass-popover px-3 py-1 rounded-full flex items-center gap-1.5 z-20">
                                     <Loader2 className="w-3 h-3 text-white animate-spin" />
-                                    <span className="text-[10.5px] font-medium text-white/90 whitespace-nowrap">
+                                    <span className="text-[10px] font-medium text-white/90 whitespace-nowrap">
                                       Syncing…
                                     </span>
                                   </div>
                                 )}
 
-                                {/* Paused Center Play Glass Disc */}
-                                {!isPlaying && !isBuffering && !showAutoplayOverlay && videoId && (
-                                  <div className="absolute inset-0 bg-black/22 flex items-center justify-center z-10">
-                                    <div className="w-13 h-13 rounded-full glass-play-ring flex items-center justify-center">
-                                      <Play className="w-5 h-5 text-white fill-current ml-0.5" />
+                                {/* Live Track Paused Glass Disc */}
+                                {isCenter &&
+                                  isLiveTrack &&
+                                  !isPlaying &&
+                                  !isBuffering &&
+                                  !showAutoplayOverlay &&
+                                  videoId && (
+                                    <div className="absolute inset-0 bg-black/22 flex items-center justify-center z-10">
+                                      <div className="w-12 h-12 rounded-full glass-play-ring flex items-center justify-center">
+                                        <Play className="w-5 h-5 text-white fill-current ml-0.5" />
+                                      </div>
                                     </div>
-                                  </div>
-                                )}
+                                  )}
 
                                 {/* Browser Autoplay Unlock Overlay */}
-                                {showAutoplayOverlay && (
+                                {isCenter && isLiveTrack && showAutoplayOverlay && (
                                   <button
                                     type="button"
+                                    data-no-drag="true"
                                     onClick={(e) => {
                                       e.stopPropagation();
                                       onUnlockAudio();
                                     }}
-                                    className="absolute inset-0 z-30 bg-black/75 backdrop-blur-xl flex flex-col items-center justify-center gap-2.5 px-4 text-center cursor-pointer hover:bg-black/68 transition-colors"
+                                    className="absolute inset-0 z-30 bg-black/75 backdrop-blur-xl flex flex-col items-center justify-center gap-2 px-4 text-center cursor-pointer hover:bg-black/68 transition-colors"
                                   >
-                                    <div className="w-12 h-12 rounded-full glass-cta flex items-center justify-center">
-                                      <Volume2 className="w-6 h-6" />
+                                    <div className="w-11 h-11 rounded-full glass-cta flex items-center justify-center">
+                                      <Volume2 className="w-5 h-5" />
                                     </div>
                                     <div>
-                                      <p className="text-sm font-semibold text-white">Tap to Join Audio</p>
-                                      <p className="text-[11px] text-white/65 mt-0.5">
+                                      <p className="text-xs font-semibold text-white">Tap to Join Audio</p>
+                                      <p className="text-[10.5px] text-white/65 mt-0.5">
                                         Syncs live with room
                                       </p>
                                     </div>
@@ -822,91 +969,105 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                                 )}
                               </div>
 
-                              {/* Monolith Title, Artist & Room Attribution Footer */}
-                              <div className="mt-3 sm:mt-3.5 flex-1 min-h-0 flex flex-col justify-between">
+                              {/* Tight Title, Artist & Attribution Footer (ZERO dead black gap!) */}
+                              <div className="mt-2.5 flex-1 min-h-0 flex flex-col justify-between">
                                 <div className="min-w-0">
-                                  <h1 className="text-[15px] sm:text-[16.5px] font-semibold tracking-[-0.02em] text-[#f5f6fa] truncate leading-snug">
+                                  <p className="text-[14px] sm:text-[15px] font-semibold tracking-[-0.02em] text-[#f5f6fa] truncate leading-snug">
                                     {track.title}
-                                  </h1>
-                                  <p className="text-xs text-[var(--ink-secondary)] truncate mt-0.5">
+                                  </p>
+                                  <p className="text-[11.5px] text-[var(--ink-secondary)] truncate mt-0.5">
                                     {track.author}
                                   </p>
                                 </div>
 
                                 <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.06]">
                                   <div className="flex items-center gap-1.5 min-w-0">
-                                    <BrandMark className="w-3.5 h-3.5 shrink-0 opacity-90" />
-                                    <span className="text-[11px] font-medium text-white/65 truncate">
+                                    <BrandMark className="w-3.5 h-3.5 shrink-0 opacity-85" />
+                                    <span className="text-[10.5px] font-medium text-white/60 truncate">
                                       {track.addedBy ? `via ${track.addedBy}` : 'Sangeetkar'}
                                     </span>
                                   </div>
 
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setCardFlipped(true);
-                                      triggerHaptic(8);
-                                    }}
-                                    className="text-[10.5px] font-medium text-white/55 hover:text-white flex items-center gap-1 px-2 py-0.5 rounded-full hover:bg-white/[0.08] transition-colors shrink-0 cursor-pointer"
-                                    title="Flip card for synced lyrics"
-                                  >
-                                    <Mic2 className="w-3 h-3" />
-                                    <span>Lyrics</span>
-                                  </button>
+                                  {isCenter && isLiveTrack ? (
+                                    <button
+                                      type="button"
+                                      data-no-drag="true"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setCardFlipped(true);
+                                        triggerHaptic(8);
+                                      }}
+                                      className="text-[10.5px] font-medium text-white/60 hover:text-white flex items-center gap-1 px-2 py-0.5 rounded-full hover:bg-white/[0.08] transition-colors shrink-0 cursor-pointer"
+                                      title="Flip card for live synced lyrics"
+                                    >
+                                      <Mic2 className="w-3 h-3" />
+                                      <span>Lyrics</span>
+                                    </button>
+                                  ) : (
+                                    track.durationText && (
+                                      <span className="font-mono-num text-[10px] text-white/40 shrink-0">
+                                        {track.durationText}
+                                      </span>
+                                    )
+                                  )}
                                 </div>
                               </div>
                             </div>
 
-                            {/* BACK FACE: LIVE SYNCED LYRICS ON FROSTED GLASS */}
-                            <div className="flip-face flip-face-back spatial-monolith flex flex-col overflow-hidden">
-                              <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-white/[0.08] shrink-0">
-                                <div className="min-w-0">
-                                  <p className="text-xs font-semibold text-[#f5f6fa] truncate">
-                                    {track.title}
-                                  </p>
-                                  <p className="text-[10px] text-[var(--ink-secondary)] truncate">
-                                    {track.author}
-                                  </p>
+                            {/* BACK FACE: LIVE SYNCED LYRICS ON FROSTED OBSIDIAN GLASS */}
+                            {isCenter && isLiveTrack && (
+                              <div className="flip-face flip-face-back spatial-monolith flex flex-col overflow-hidden">
+                                <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-white/[0.08] shrink-0">
+                                  <div className="min-w-0">
+                                    <p className="text-xs font-semibold text-[#f5f6fa] truncate">
+                                      {track.title}
+                                    </p>
+                                    <p className="text-[10px] text-[var(--ink-secondary)] truncate">
+                                      {track.author}
+                                    </p>
+                                  </div>
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    <button
+                                      type="button"
+                                      data-no-drag="true"
+                                      onClick={() => {
+                                        setCardFlipped(false);
+                                        onToggleLyrics();
+                                      }}
+                                      className="tactile-icon w-7 h-7 rounded-full flex items-center justify-center text-white/65 hover:text-white hover:bg-white/10 cursor-pointer"
+                                      title="Expand Cinema Lyrics"
+                                      aria-label="Expand full-stage lyrics"
+                                    >
+                                      <Maximize2 className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      data-no-drag="true"
+                                      onClick={() => {
+                                        setCardFlipped(false);
+                                        triggerHaptic(8);
+                                      }}
+                                      className="glass-pill px-2.5 py-1 rounded-full text-[10.5px] font-medium text-white/85 hover:text-white flex items-center gap-1 cursor-pointer"
+                                      title="Flip back to cover"
+                                    >
+                                      <RotateCw className="w-3 h-3" />
+                                      <span>Cover</span>
+                                    </button>
+                                  </div>
                                 </div>
-                                <div className="flex items-center gap-1 shrink-0">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setCardFlipped(false);
-                                      onToggleLyrics();
-                                    }}
-                                    className="tactile-icon w-7 h-7 rounded-full flex items-center justify-center text-white/65 hover:text-white hover:bg-white/10 cursor-pointer"
-                                    title="Expand Cinema Lyrics"
-                                    aria-label="Expand full-stage lyrics"
-                                  >
-                                    <Maximize2 className="w-3.5 h-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setCardFlipped(false);
-                                      triggerHaptic(8);
-                                    }}
-                                    className="glass-pill px-2.5 py-1 rounded-full text-[10.5px] font-medium text-white/85 hover:text-white flex items-center gap-1 cursor-pointer"
-                                    title="Flip back to cover"
-                                  >
-                                    <RotateCw className="w-3 h-3" />
-                                    <span>Cover</span>
-                                  </button>
-                                </div>
-                              </div>
 
-                              <div className="flex-1 min-h-0">
-                                <LyricsPanel
-                                  currentTrack={currentTrack}
-                                  progress={progress}
-                                  duration={duration}
-                                  variant="panel"
-                                  canControl={canControl}
-                                  onSeek={onSeek}
-                                />
+                                <div className="flex-1 min-h-0">
+                                  <LyricsPanel
+                                    currentTrack={currentTrack}
+                                    progress={progress}
+                                    duration={duration}
+                                    variant="panel"
+                                    canControl={canControl}
+                                    onSeek={onSeek}
+                                  />
+                                </div>
                               </div>
-                            </div>
+                            )}
                           </div>
                         </div>
                       );
@@ -914,80 +1075,35 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
 
                   {/* ======================== REQUESTS 3D DECK CARDS ======================== */}
                   {deckMode === 'requests' &&
-                    requestSlots.map(({ slot, suggestion }) => {
+                    visibleRequestCards.map(({ slot, idx, suggestion }) => {
                       const isCenter = slot === 0;
-                      const isHovered = hoveredSlot === slot;
+                      const isHovered = hoveredKey === suggestion.id;
                       const slotStyle = getSlotStyle(slot, isHovered, false);
                       const hasVoted = Boolean(identity && suggestion.votes.includes(identity.id));
                       const isSuggester = Boolean(
                         identity && identity.id === suggestion.suggestedBy.userId
                       );
 
-                      if (!isCenter) {
-                        return (
-                          <button
-                            key={suggestion.id}
-                            type="button"
-                            onMouseEnter={() => setHoveredSlot(slot)}
-                            onMouseLeave={() => setHoveredSlot(null)}
-                            onClick={() => {
-                              setRequestIndex(safeRequestIndex + slot);
-                              triggerHaptic(8);
-                            }}
-                            style={slotStyle}
-                            className={`spatial-card-slot spatial-monolith-wing absolute inset-0 rounded-[24px] sm:rounded-[26px] p-3 sm:p-3.5 flex flex-col text-left overflow-hidden cursor-pointer ${
-                              Math.abs(slot) === 2 ? 'hidden sm:flex' : 'flex'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between mb-2 shrink-0">
-                              <span className="font-mono-num text-[9.5px] uppercase tracking-[0.14em] text-white/55">
-                                {suggestion.kind === 'playlist' ? 'Playlist' : 'Request'}
-                              </span>
-                              <span className="font-mono-num text-[10px] text-white/70">
-                                {suggestion.votes.length}/{voteThreshold}
-                              </span>
-                            </div>
-
-                            <div className="w-full aspect-square rounded-[16px] overflow-hidden bg-white/[0.05] ring-1 ring-white/10 shrink-0">
-                              {suggestion.thumbnail ? (
-                                <img
-                                  src={suggestion.thumbnail}
-                                  alt={suggestion.title}
-                                  className="w-full h-full object-cover"
-                                  draggable={false}
-                                />
-                              ) : (
-                                <div className="w-full h-full flex items-center justify-center">
-                                  <ListMusic className="w-8 h-8 text-white/30" />
-                                </div>
-                              )}
-                            </div>
-
-                            <div className="mt-3 min-w-0 flex-1 flex flex-col justify-between">
-                              <div className="min-w-0">
-                                <p className="text-[13px] font-semibold text-white/90 truncate">
-                                  {suggestion.title}
-                                </p>
-                                <p className="text-[11px] text-white/55 truncate mt-0.5">
-                                  {suggestion.subtitle}
-                                </p>
-                              </div>
-                              <p className="text-[10px] text-white/40 truncate">
-                                by {suggestion.suggestedBy.username}
-                              </p>
-                            </div>
-                          </button>
-                        );
-                      }
-
-                      /* CENTER REQUEST MONOLITH (Live Voting + Host Direct Approval) */
                       return (
                         <div
                           key={suggestion.id}
                           style={slotStyle}
-                          className="spatial-card-slot spatial-monolith absolute inset-0 rounded-[26px] sm:rounded-[28px] p-3.5 sm:p-4 flex flex-col overflow-hidden"
+                          onMouseEnter={() => !isCenter && setHoveredKey(suggestion.id)}
+                          onMouseLeave={() => setHoveredKey(null)}
+                          onClick={() => {
+                            if (Date.now() < suppressClickUntilRef.current) return;
+                            if (!isCenter) {
+                              setRequestIndex(idx);
+                              triggerHaptic(8);
+                            }
+                          }}
+                          className={`spatial-card-slot ${
+                            isCenter ? 'spatial-monolith' : 'spatial-monolith-wing cursor-pointer'
+                          } absolute inset-0 rounded-[24px] sm:rounded-[26px] p-3 sm:p-3.5 flex flex-col overflow-hidden ${
+                            Math.abs(slot) === 2 ? 'hidden sm:flex' : 'flex'
+                          }`}
                         >
-                          <div className="relative w-full aspect-square rounded-[18px] overflow-hidden bg-[#10121c] ring-1 ring-white/12 shrink-0">
+                          <div className="relative w-full aspect-square rounded-[16px] sm:rounded-[18px] overflow-hidden bg-[#10121c] ring-1 ring-white/12 shrink-0">
                             {suggestion.thumbnail ? (
                               <img
                                 src={suggestion.thumbnail}
@@ -997,31 +1113,32 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                               />
                             ) : (
                               <div className="w-full h-full flex items-center justify-center">
-                                <ListMusic className="w-14 h-14 text-white/25" />
+                                <ListMusic className="w-12 h-12 text-white/25" />
                               </div>
                             )}
 
-                            {/* Top-left kind pill & Top-right live vote pill */}
                             <div className="absolute top-2.5 inset-x-2.5 flex items-center justify-between gap-2">
-                              <span className="glass-popover px-2.5 py-1 rounded-full text-[10px] font-medium text-white/90 flex items-center gap-1">
+                              <span className="glass-popover px-2 py-0.5 rounded-full text-[9.5px] font-medium text-white/90 flex items-center gap-1">
                                 {suggestion.kind === 'playlist' && (
                                   <ListMusic className="w-3 h-3" />
                                 )}
                                 <span>
                                   {suggestion.kind === 'playlist'
                                     ? `${suggestion.tracks.length} tracks`
-                                    : 'Song request'}
+                                    : 'Request'}
                                 </span>
                               </span>
 
                               <button
                                 type="button"
-                                onClick={() => {
+                                data-no-drag="true"
+                                onClick={(e) => {
+                                  e.stopPropagation();
                                   onVoteSuggestion(suggestion.id);
                                   triggerHaptic(12);
                                 }}
                                 aria-pressed={hasVoted}
-                                className={`tactile-icon px-2.5 py-1 rounded-full font-mono-num text-[11px] font-semibold flex items-center gap-1 cursor-pointer ${
+                                className={`tactile-icon px-2 py-0.5 rounded-full font-mono-num text-[10.5px] font-semibold flex items-center gap-0.5 cursor-pointer ${
                                   hasVoted
                                     ? 'text-white ring-1 ring-white/35'
                                     : 'glass-popover text-white/90 hover:text-white'
@@ -1043,77 +1160,85 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                             </div>
                           </div>
 
-                          <div className="mt-3 flex-1 min-h-0 flex flex-col justify-between">
+                          <div className="mt-2.5 flex-1 min-h-0 flex flex-col justify-between">
                             <div className="min-w-0">
-                              <h2 className="text-[15px] font-semibold text-[#f5f6fa] truncate leading-snug">
+                              <p className="text-[14px] font-semibold text-[#f5f6fa] truncate leading-snug">
                                 {suggestion.title}
-                              </h2>
-                              <p className="text-[11.5px] text-[var(--ink-secondary)] truncate mt-0.5">
+                              </p>
+                              <p className="text-[11px] text-[var(--ink-secondary)] truncate mt-0.5">
                                 {suggestion.subtitle} · by {suggestion.suggestedBy.username}
                               </p>
                             </div>
 
-                            {/* Action Strip inside Center Request Card */}
-                            <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-white/[0.07]">
-                              {canControl ? (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      onApproveSuggestion(suggestion.id, false);
-                                      triggerHaptic(14);
-                                    }}
-                                    className="flex-1 py-1.5 px-3 rounded-full text-[11px] font-semibold bg-emerald-400/22 hover:bg-emerald-400/32 text-emerald-100 ring-1 ring-emerald-300/30 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                                  >
-                                    <Check className="w-3.5 h-3.5" />
-                                    <span>Approve</span>
-                                  </button>
-                                  {suggestion.kind === 'track' && (
+                            {isCenter ? (
+                              <div
+                                data-no-drag="true"
+                                className="flex items-center justify-between gap-1.5 pt-2 border-t border-white/[0.07]"
+                              >
+                                {canControl ? (
+                                  <>
                                     <button
                                       type="button"
                                       onClick={() => {
-                                        onApproveSuggestion(suggestion.id, true);
+                                        onApproveSuggestion(suggestion.id, false);
                                         triggerHaptic(14);
                                       }}
-                                      className="glass-pill px-2.5 py-1.5 rounded-full text-[11px] font-medium text-white/85 hover:text-white cursor-pointer"
+                                      className="flex-1 py-1.5 px-3 rounded-full text-[11px] font-semibold bg-emerald-400/22 hover:bg-emerald-400/32 text-emerald-100 ring-1 ring-emerald-300/30 flex items-center justify-center gap-1 transition-colors cursor-pointer"
                                     >
-                                      Next
+                                      <Check className="w-3.5 h-3.5" />
+                                      <span>Approve</span>
                                     </button>
-                                  )}
-                                  <button
-                                    type="button"
-                                    onClick={() => onRejectSuggestion(suggestion.id)}
-                                    className="glass-pill w-7 h-7 rounded-full flex items-center justify-center text-white/55 hover:text-rose-300 cursor-pointer"
-                                    aria-label="Dismiss request"
-                                  >
-                                    <X className="w-3.5 h-3.5" />
-                                  </button>
-                                </>
-                              ) : (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      onVoteSuggestion(suggestion.id);
-                                      triggerHaptic(12);
-                                    }}
-                                    className="flex-1 glass-pill py-1.5 px-3 rounded-full text-[11px] font-medium text-white/90 hover:text-white flex items-center justify-center gap-1.5 cursor-pointer"
-                                  >
-                                    <ChevronUp className="w-3.5 h-3.5" />
-                                    <span>{hasVoted ? 'Voted' : 'Vote to Queue'}</span>
-                                  </button>
-                                  {isSuggester && (
+                                    {suggestion.kind === 'track' && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          onApproveSuggestion(suggestion.id, true);
+                                          triggerHaptic(14);
+                                        }}
+                                        className="glass-pill px-2.5 py-1.5 rounded-full text-[11px] font-medium text-white/85 hover:text-white cursor-pointer"
+                                      >
+                                        Next
+                                      </button>
+                                    )}
                                     <button
                                       type="button"
                                       onClick={() => onRejectSuggestion(suggestion.id)}
-                                      className="glass-pill px-2.5 py-1.5 rounded-full text-[11px] text-white/60 hover:text-rose-300 cursor-pointer"
+                                      className="glass-pill w-7 h-7 rounded-full flex items-center justify-center text-white/55 hover:text-rose-300 cursor-pointer"
+                                      aria-label="Dismiss request"
                                     >
-                                      Withdraw
+                                      <X className="w-3.5 h-3.5" />
                                     </button>
-                                  )}
-                                </>
-                              )}
-                            </div>
+                                  </>
+                                ) : (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        onVoteSuggestion(suggestion.id);
+                                        triggerHaptic(12);
+                                      }}
+                                      className="flex-1 glass-pill py-1.5 px-3 rounded-full text-[11px] font-medium text-white/90 hover:text-white flex items-center justify-center gap-1 cursor-pointer"
+                                    >
+                                      <ChevronUp className="w-3.5 h-3.5" />
+                                      <span>{hasVoted ? 'Voted' : 'Vote to Queue'}</span>
+                                    </button>
+                                    {isSuggester && (
+                                      <button
+                                        type="button"
+                                        onClick={() => onRejectSuggestion(suggestion.id)}
+                                        className="glass-pill px-2.5 py-1.5 rounded-full text-[11px] text-white/60 hover:text-rose-300 cursor-pointer"
+                                      >
+                                        Withdraw
+                                      </button>
+                                    )}
+                                  </>
+                                )}
+                              </div>
+                            ) : (
+                              <p className="text-[10px] text-white/45 pt-1.5 border-t border-white/[0.06] truncate">
+                                Tap to inspect
+                              </p>
+                            )}
                           </div>
                         </div>
                       );
@@ -1167,9 +1292,7 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
               </div>
               <span className="text-[11px] font-medium text-white/80 flex items-center gap-1">
                 {users.length === 0 && <Users className="w-3 h-3 text-white/55" />}
-                <span>
-                  {users.length} {users.length === 1 ? 'listening' : 'listening'}
-                </span>
+                <span>{users.length} listening</span>
               </span>
             </button>
 

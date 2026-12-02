@@ -243,8 +243,6 @@ export function useRoomSync({
         : queueRef.current.find((t) => Boolean(t.videoId)) || null;
 
     if (nextTrack?.videoId) {
-      // Hold OS Audio Session open with silent keepalive across the handoff
-      keepaliveRef.current?.hold(4500);
       optimisticNextVideoIdRef.current = nextTrack.videoId;
       loadedVideoIdRef.current = nextTrack.videoId;
       failedEnginesRef.current.clear();
@@ -255,6 +253,8 @@ export function useRoomSync({
 
       // Synchronously start next track right inside the `ended` callback!
       if (activeEngineRef.current === 'audio' && audioRef.current) {
+        // Hold OS Audio Session open with silent keepalive across native <audio> handoff
+        keepaliveRef.current?.hold(4500);
         audioRef.current.playbackRate = 1.0;
         audioRef.current.src = `${BACKEND_URL}/api/stream/${nextTrack.videoId}`;
         audioRef.current.load();
@@ -585,8 +585,8 @@ export function useRoomSync({
 
       if (sync.currentVideoId !== prevVideoId) {
         if (startTimerRef.current) clearTimeout(startTimerRef.current);
-        // Keep background audio session alive during track switch
-        if (prevVideoId && sync.status === 'playing') {
+        // Keep native <audio> session alive during track switch (avoid competing with YouTube iframe focus)
+        if (prevVideoId && sync.status === 'playing' && directStreamAvailableRef.current) {
           keepaliveRef.current?.hold(4000);
         }
         loadedVideoIdRef.current = sync.currentVideoId;
@@ -864,11 +864,19 @@ export function useRoomSync({
         runClockBurst(3);
         // Ask server for canonical room state in case server auto-advanced tracks while tab slept
         socket.emit('request_sync', { roomId });
+        // If mobile browser suspended playback on the SAME track while backgrounded, resume & re-align cleanly
+        if (playbackRef.current.status === 'playing' && playbackRef.current.currentVideoId) {
+          setTimeout(() => {
+            if (!document.hidden && playbackRef.current.status === 'playing') {
+              alignPlaybackToState(false);
+            }
+          }, 260);
+        }
       }
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, [roomId]);
+  }, [roomId, alignPlaybackToState]);
 
   // Socket room lifecycle (granular listeners prevent join/leave/settings from jittering audio!)
   useEffect(() => {

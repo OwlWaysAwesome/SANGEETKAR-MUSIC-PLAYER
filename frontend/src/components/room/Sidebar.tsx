@@ -329,12 +329,12 @@ const Sidebar: React.FC<SidebarProps> = ({
     <>
       {/* Mobile Backdrop Scrim */}
       <div
-        className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm md:hidden"
+        className="fixed inset-0 z-[60] bg-black/68 backdrop-blur-sm md:hidden"
         onClick={onClose}
         aria-hidden="true"
       />
 
-      <aside className="sheet-enter md:animate-none fixed inset-x-0 bottom-0 top-[7dvh] md:static md:inset-auto z-50 md:z-20 w-full md:w-[356px] xl:w-[388px] shrink-0 md:h-full glass-dock md:glass-panel rounded-t-[28px] md:rounded-[24px] flex flex-col overflow-hidden">
+      <aside className="sheet-enter md:animate-none fixed inset-x-0 bottom-0 top-[6dvh] md:static md:inset-auto z-[70] md:z-20 w-full md:w-[352px] xl:w-[376px] shrink-0 md:h-full glass-dock md:glass-panel rounded-t-[28px] md:rounded-[24px] pb-[env(safe-area-inset-bottom)] md:pb-0 flex flex-col overflow-hidden">
         {/* Mobile Sheet Drag Indicator + Mini Player */}
         <div className="md:hidden shrink-0">
           <div className="flex justify-center pt-2.5 pb-1">

@@ -362,9 +362,9 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
         </div>
       )}
 
-      {/* Middle Workspace: 3D Spatial Cover-Flow Stage + Floating Right Glass Panel */}
-      <div className="relative z-10 flex-1 min-h-0 w-full flex md:px-6 md:pb-1.5 md:pt-0.5 md:gap-5 overflow-hidden">
-        <main className="flex-1 min-w-0 h-full flex flex-col">
+      {/* Middle Workspace: Centered Stage + Capsule Column + Floating Full-Height Glass Sidebar */}
+      <div className="flex-1 min-h-0 w-full flex md:px-6 md:pb-3.5 md:pt-0.5 md:gap-5 overflow-hidden">
+        <main className="relative z-20 flex-1 min-w-0 h-full flex flex-col">
           <PlayerStage
             currentTrack={sync.currentTrack}
             videoId={sync.videoId}
@@ -393,6 +393,7 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
             onPlayTrack={sync.playTrack}
             onPlayNext={sync.playNext}
             onPlayPrevious={sync.playPrevious}
+            onSuggestTrack={sync.suggestTrack}
             onUnlockAudio={sync.unlockAudio}
             onOpenSearch={focusSearch}
             onToggleLyrics={() => setShowLyrics((v) => !v)}
@@ -403,6 +404,47 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
             onApproveSuggestion={sync.approveSuggestion}
             onRejectSuggestion={sync.rejectSuggestion}
             onParallaxMove={handleParallaxMove}
+            onToast={showToast}
+          />
+
+          {/* Floating Top-Beam Glass Capsule & Sculpted Transport (razor-aligned with 3D deck!) */}
+          <PlaybackBar
+            currentTrack={sync.currentTrack}
+            videoId={sync.videoId}
+            thumbnailUrl={thumbnailUrl}
+            isPlaying={sync.isPlaying}
+            isBuffering={sync.isBuffering}
+            canControl={sync.canControl}
+            progress={sync.progress}
+            duration={sync.duration}
+            bufferedEnd={sync.bufferedEnd}
+            volume={sync.volume}
+            isMuted={sync.isMuted}
+            loopMode={sync.loopMode}
+            isShuffle={sync.isShuffle}
+            showLyrics={showLyrics}
+            isSidebarOpen={isSidebarOpen}
+            queueCount={sync.queue.length}
+            suggestionCount={sync.suggestions.length}
+            unreadChatCount={unreadChatCount}
+            clockStats={sync.clockStats}
+            canGoPrevious={sync.history.length > 0}
+            canGoNext={Boolean(sync.currentTrack || sync.queue.length > 0)}
+            isUserSeekingRef={sync.isUserSeekingRef}
+            onProgressPreview={sync.setProgress}
+            onSeekCommit={sync.seekTo}
+            onTogglePlay={sync.togglePlay}
+            onPlayPrevious={sync.playPrevious}
+            onPlayNext={sync.playNext}
+            onCycleLoop={sync.cycleLoopMode}
+            onToggleShuffle={sync.toggleShuffle}
+            onToggleLyrics={() => setShowLyrics((v) => !v)}
+            onOpenChat={openChat}
+            onToggleSidebar={() => setIsSidebarOpen((v) => !v)}
+            onVolumeChange={sync.setVolume}
+            onToggleMute={sync.toggleMute}
+            onForceResync={sync.forceResync}
+            onMobileOpenSheet={handleMobileOpenSheet}
           />
         </main>
 
@@ -453,46 +495,6 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
           onToast={showToast}
         />
       </div>
-
-      {/* Floating Top-Beam Glass Capsule & Sculpted Transport */}
-      <PlaybackBar
-        currentTrack={sync.currentTrack}
-        videoId={sync.videoId}
-        thumbnailUrl={thumbnailUrl}
-        isPlaying={sync.isPlaying}
-        isBuffering={sync.isBuffering}
-        canControl={sync.canControl}
-        progress={sync.progress}
-        duration={sync.duration}
-        bufferedEnd={sync.bufferedEnd}
-        volume={sync.volume}
-        isMuted={sync.isMuted}
-        loopMode={sync.loopMode}
-        isShuffle={sync.isShuffle}
-        showLyrics={showLyrics}
-        isSidebarOpen={isSidebarOpen}
-        queueCount={sync.queue.length}
-        suggestionCount={sync.suggestions.length}
-        unreadChatCount={unreadChatCount}
-        clockStats={sync.clockStats}
-        canGoPrevious={sync.history.length > 0}
-        canGoNext={Boolean(sync.currentTrack || sync.queue.length > 0)}
-        isUserSeekingRef={sync.isUserSeekingRef}
-        onProgressPreview={sync.setProgress}
-        onSeekCommit={sync.seekTo}
-        onTogglePlay={sync.togglePlay}
-        onPlayPrevious={sync.playPrevious}
-        onPlayNext={sync.playNext}
-        onCycleLoop={sync.cycleLoopMode}
-        onToggleShuffle={sync.toggleShuffle}
-        onToggleLyrics={() => setShowLyrics((v) => !v)}
-        onOpenChat={openChat}
-        onToggleSidebar={() => setIsSidebarOpen((v) => !v)}
-        onVolumeChange={sync.setVolume}
-        onToggleMute={sync.toggleMute}
-        onForceResync={sync.forceResync}
-        onMobileOpenSheet={handleMobileOpenSheet}
-      />
 
       {/* First-time Guest Nickname Modal */}
       {needsNickname && (

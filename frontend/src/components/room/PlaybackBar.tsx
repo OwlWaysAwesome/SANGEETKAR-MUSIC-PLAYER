@@ -230,15 +230,15 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
   );
 
   return (
-    <footer className="relative z-30 w-full shrink-0">
+    <footer className="relative z-20 w-full shrink-0">
       {/* ================================================================
           DESKTOP: FLOATING TOP-BEAM GLASS CAPSULE + SCULPTED TRANSPORT
           ================================================================ */}
-      <div className="hidden md:flex flex-col items-center px-6 pb-3.5 pt-1 gap-2.5">
+      <div className="hidden md:flex flex-col items-center px-3 pb-0.5 pt-1.5 gap-2.5">
         {/* Top-Beam Obsidian Capsule Scrubber */}
-        <div className="w-full max-w-[660px] relative">
-          <div className="glass-capsule rounded-full px-3.5 py-2 flex items-center gap-3.5 relative">
-            {/* Interactive Top-Edge Luminous Progress Beam */}
+        <div className="w-full max-w-[560px] relative">
+          <div className="glass-capsule rounded-full px-3.5 py-2 flex items-center gap-3 relative">
+            {/* Interactive Top-Edge Luminous Progress Beam (flush on top border) */}
             <div
               ref={desktopScrubberRef}
               role="slider"
@@ -253,7 +253,7 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
                 if (e.key === 'ArrowLeft') onSeekCommit(Math.max(0, progress - 5));
               }}
               {...desktopSeekHandlers}
-              className={`absolute -top-2.5 left-6 right-6 h-5 flex items-center group touch-none z-20 ${
+              className={`absolute top-0 -translate-y-1/2 left-6 right-6 h-5 flex items-center group touch-none z-20 ${
                 canControl && videoId ? 'cursor-pointer' : 'cursor-default'
               }`}
             >
@@ -268,7 +268,7 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
 
               <div
                 className={`w-full rounded-full bg-white/10 overflow-hidden relative transition-all duration-150 ${
-                  isDraggingSeek ? 'h-[5px]' : 'h-[2.5px] group-hover:h-[4.5px]'
+                  isDraggingSeek ? 'h-[4.5px]' : 'h-[2px] group-hover:h-[4px]'
                 }`}
               >
                 <div
@@ -289,9 +289,9 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
 
               {videoId && canControl && (
                 <div
-                  className={`absolute w-3 h-3 rounded-full bg-white shadow-[0_0_12px_rgba(255,255,255,0.85)] -translate-x-1/2 transition-all duration-150 pointer-events-none ${
+                  className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full bg-white shadow-[0_0_10px_rgba(255,255,255,0.85)] transition-all duration-150 pointer-events-none ${
                     isDraggingSeek
-                      ? 'opacity-100 scale-115'
+                      ? 'opacity-100 scale-125'
                       : 'opacity-0 group-hover:opacity-100 scale-90 group-hover:scale-100'
                   }`}
                   style={{ left: `${progressPct}%` }}
@@ -580,9 +580,13 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
             aria-valuemax={Math.round(duration)}
             aria-valuenow={Math.round(progress)}
             {...mobileSeekHandlers}
-            className="absolute -top-2.5 left-5 right-5 h-5 flex items-center touch-none cursor-pointer z-20"
+            className="absolute top-0 -translate-y-1/2 left-6 right-6 h-6 flex items-center touch-none cursor-pointer z-20"
           >
-            <div className="w-full h-[3px] rounded-full bg-white/12 overflow-hidden relative">
+            <div
+              className={`w-full rounded-full bg-white/12 overflow-hidden relative transition-all duration-150 ${
+                isDraggingSeek ? 'h-[4px]' : 'h-[2px]'
+              }`}
+            >
               <div
                 className="absolute inset-y-0 left-0 bg-white/20"
                 style={{ width: `${bufferedPct}%` }}
@@ -593,13 +597,15 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
                   width: `${progressPct}%`,
                   background:
                     'linear-gradient(90deg, color-mix(in srgb, var(--ambient-primary) 75%, #ffffff) 0%, #ffffff 100%)',
+                  boxShadow:
+                    '0 0 10px color-mix(in srgb, var(--ambient-primary) 75%, #ffffff)',
                 }}
               />
             </div>
             {videoId && canControl && (
               <div
-                className={`absolute w-3 h-3 rounded-full bg-white shadow-[0_0_10px_rgba(255,255,255,0.8)] -translate-x-1/2 pointer-events-none transition-transform ${
-                  isDraggingSeek ? 'scale-125' : 'scale-100'
+                className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.9)] pointer-events-none transition-all duration-150 ${
+                  isDraggingSeek ? 'w-3 h-3 opacity-100' : 'w-1.5 h-1.5 opacity-85'
                 }`}
                 style={{ left: `${progressPct}%` }}
               />
