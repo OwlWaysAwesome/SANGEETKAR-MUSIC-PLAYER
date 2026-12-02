@@ -38,6 +38,17 @@ export interface TrackSuggestion {
   createdAt: number;
 }
 
+export interface ChatMessage {
+  id: string;
+  userId: string;
+  username: string;
+  avatar?: string;
+  avatarColor?: string;
+  isHost?: boolean;
+  text: string;
+  timestamp: number;
+}
+
 export type PlaybackStatus = 'playing' | 'paused';
 export type LoopMode = 'off' | 'track' | 'queue';
 
@@ -58,6 +69,7 @@ export interface ClientRoomState extends SyncStatePayload {
   queue: Track[];
   history: Track[];
   suggestions?: TrackSuggestion[];
+  messages?: ChatMessage[];
   voteThreshold?: number;
   allowGuestControl: boolean;
   loopMode: LoopMode;

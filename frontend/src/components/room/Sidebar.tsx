@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
@@ -9,6 +9,7 @@ import {
   History,
   Link2,
   ListMusic,
+  MessageCircle,
   Mic2,
   Pause,
   Play,
@@ -37,12 +38,13 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { BACKEND_URL } from '../../config';
+import { useLenisScroll } from '../../hooks/useLenisScroll';
 import LyricsPanel from '../LyricsPanel';
 import SearchBar from './SearchBar';
 import type { ActiveIdentity } from '../../context/AuthContext';
-import type { RoomUser, SavedPlaylist, Track, TrackSuggestion } from '../../types/room';
+import type { ChatMessage, RoomUser, SavedPlaylist, Track, TrackSuggestion } from '../../types/room';
 
-export type SidebarTab = 'queue' | 'lyrics' | 'people' | 'library';
+export type SidebarTab = 'queue' | 'chat' | 'lyrics' | 'people' | 'library';
 export type QueueSubView = 'upnext' | 'requests' | 'history';
 
 interface SidebarProps {
@@ -65,6 +67,8 @@ interface SidebarProps {
   queue: Track[];
   history: Track[];
   suggestions: TrackSuggestion[];
+  messages: ChatMessage[];
+  unreadChatCount: number;
   voteThreshold: number;
   users: RoomUser[];
   onTogglePlay: () => void;
@@ -76,6 +80,7 @@ interface SidebarProps {
   onVoteSuggestion: (suggestionId: string) => void;
   onApproveSuggestion: (suggestionId: string, playNext?: boolean) => void;
   onRejectSuggestion: (suggestionId: string) => void;
+  onSendChatMessage: (text: string) => void;
   onReorderQueue: (newQueue: Track[]) => void;
   onRemoveFromQueue: (index: number) => void;
   onClearQueue: () => void;
@@ -91,10 +96,19 @@ interface SidebarProps {
 
 const TABS: { id: SidebarTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'queue', label: 'Queue', icon: ListMusic },
+  { id: 'chat', label: 'Chat', icon: MessageCircle },
   { id: 'lyrics', label: 'Lyrics', icon: Mic2 },
   { id: 'people', label: 'People', icon: Users },
-  { id: 'library', label: 'Library', icon: Disc3 },
+  { id: 'library', label: 'Saved', icon: Disc3 },
 ];
+
+function formatChatTime(ts: number): string {
+  try {
+    return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return '';
+  }
+}
 
 function SortableQueueRow({
   item,
@@ -206,6 +220,8 @@ const Sidebar: React.FC<SidebarProps> = ({
   queue,
   history,
   suggestions,
+  messages,
+  unreadChatCount,
   voteThreshold,
   users,
   onTogglePlay,
@@ -217,6 +233,7 @@ const Sidebar: React.FC<SidebarProps> = ({
   onVoteSuggestion,
   onApproveSuggestion,
   onRejectSuggestion,
+  onSendChatMessage,
   onReorderQueue,
   onRemoveFromQueue,
   onClearQueue,
@@ -232,6 +249,14 @@ const Sidebar: React.FC<SidebarProps> = ({
   const [playlists, setPlaylists] = useState<SavedPlaylist[]>([]);
   const [expandedPlaylistId, setExpandedPlaylistId] = useState<string | null>(null);
   const [expandedSuggestionId, setExpandedSuggestionId] = useState<string | null>(null);
+  const [chatDraft, setChatDraft] = useState('');
+
+  const panelScrollRef = useRef<HTMLDivElement | null>(null);
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
+
+  useLenisScroll(panelScrollRef, isOpen && activeTab !== 'chat' && activeTab !== 'lyrics');
+  useLenisScroll(chatScrollRef, isOpen && activeTab === 'chat');
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -256,7 +281,21 @@ const Sidebar: React.FC<SidebarProps> = ({
       .catch(() => {});
   }, [activeTab, identity?.isDiscord]);
 
+  // Keep chat pinned to newest messages when chat tab is active
+  useEffect(() => {
+    if (!isOpen || activeTab !== 'chat') return;
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [isOpen, activeTab, messages.length]);
+
   if (!isOpen) return null;
+
+  const handleSubmitChat = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = chatDraft.trim();
+    if (!cleaned) return;
+    onSendChatMessage(cleaned);
+    setChatDraft('');
+  };
 
   const activeTabIndex = TABS.findIndex((t) => t.id === activeTab);
   const progressPct = duration > 0 ? Math.min(100, Math.max(0, (progress / duration) * 100)) : 0;
@@ -374,12 +413,12 @@ const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         {/* Sliding Liquid-Glass Segmented Tab Bar */}
-        <div className="px-3.5 pt-3.5 pb-2.5 shrink-0">
-          <div className="relative grid grid-cols-4 p-1 rounded-full bg-white/[0.045] ring-1 ring-white/[0.07]">
+        <div className="px-3 pt-3.5 pb-2.5 shrink-0">
+          <div className="relative grid grid-cols-5 p-1 rounded-full bg-white/[0.045] ring-1 ring-white/[0.07]">
             <div
               className="absolute top-1 bottom-1 left-1 rounded-full bg-white/[0.12] ring-1 ring-white/[0.16] shadow-[0_4px_14px_rgba(0,0,0,0.35)] transition-transform duration-300"
               style={{
-                width: 'calc(25% - 2px)',
+                width: 'calc(20% - 1.6px)',
                 transform: `translateX(calc(${Math.max(0, activeTabIndex)} * 100%))`,
                 transitionTimingFunction: 'var(--ease-out-expo)',
               }}
@@ -388,19 +427,21 @@ const Sidebar: React.FC<SidebarProps> = ({
             {TABS.map((tab) => {
               const Icon = tab.icon;
               const active = activeTab === tab.id;
-              const hasPendingRequests = tab.id === 'queue' && suggestions.length > 0;
+              const showDot =
+                (tab.id === 'queue' && suggestions.length > 0) ||
+                (tab.id === 'chat' && unreadChatCount > 0 && !active);
               return (
                 <button
                   key={tab.id}
                   type="button"
                   onClick={() => onTabChange(tab.id)}
-                  className={`relative z-10 flex items-center justify-center gap-1.5 py-1.5 rounded-full text-[11.5px] font-medium transition-colors cursor-pointer ${
+                  className={`relative z-10 flex items-center justify-center gap-1 py-1.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
                     active ? 'text-white' : 'text-[var(--ink-tertiary)] hover:text-white/85'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5 shrink-0" />
-                  <span>{tab.label}</span>
-                  {hasPendingRequests && (
+                  <span className="truncate">{tab.label}</span>
+                  {showDot && (
                     <span
                       className="w-1.5 h-1.5 rounded-full shrink-0"
                       style={{
@@ -414,8 +455,136 @@ const Sidebar: React.FC<SidebarProps> = ({
           </div>
         </div>
 
-        {/* Tab Content Area */}
-        <div className="flex-1 min-h-0 overflow-y-auto thin-scroll">
+        {/* ======================== LIVE ROOM CHAT TAB ======================== */}
+        {activeTab === 'chat' ? (
+          <div className="flex-1 min-h-0 flex flex-col">
+            <div
+              ref={chatScrollRef}
+              className="flex-1 min-h-0 overflow-y-auto thin-scroll px-3.5 py-2"
+            >
+              {messages.length === 0 ? (
+                <div className="h-full min-h-[240px] flex flex-col items-center justify-center text-center px-4 gap-2">
+                  <div className="w-11 h-11 rounded-2xl glass-pill flex items-center justify-center text-white/45">
+                    <MessageCircle className="w-5 h-5" strokeWidth={1.6} />
+                  </div>
+                  <p className="text-sm font-medium text-[var(--ink-secondary)]">
+                    Room chat is quiet
+                  </p>
+                  <p className="text-xs text-[var(--ink-tertiary)] max-w-[230px] leading-relaxed">
+                    Drop a message while listening together. Everyone in the room sees it instantly.
+                  </p>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-1.5 pb-2">
+                  {messages.map((msg, idx) => {
+                    const isSelf = Boolean(identity && msg.userId === identity.id);
+                    const prev = idx > 0 ? messages[idx - 1] : null;
+                    const grouped =
+                      Boolean(prev) &&
+                      prev!.userId === msg.userId &&
+                      msg.timestamp - prev!.timestamp < 3 * 60 * 1000;
+
+                    return (
+                      <div
+                        key={msg.id}
+                        className={`flex flex-col ${isSelf ? 'items-end' : 'items-start'} ${
+                          grouped ? 'mt-0' : 'mt-2'
+                        }`}
+                      >
+                        {!grouped && (
+                          <div
+                            className={`flex items-center gap-1.5 mb-1 px-1 ${
+                              isSelf ? 'flex-row-reverse' : 'flex-row'
+                            }`}
+                          >
+                            {!isSelf &&
+                              (msg.avatar ? (
+                                <img
+                                  src={msg.avatar}
+                                  alt={msg.username}
+                                  className="w-4 h-4 rounded-full object-cover ring-1 ring-white/15 shrink-0"
+                                />
+                              ) : (
+                                <span
+                                  className="w-4 h-4 rounded-full flex items-center justify-center text-[8px] font-semibold text-white shrink-0"
+                                  style={{ backgroundColor: msg.avatarColor || '#6c7cf0' }}
+                                >
+                                  {(msg.username || 'L').slice(0, 1).toUpperCase()}
+                                </span>
+                              ))}
+                            <span className="text-[11px] font-medium text-white/75 flex items-center gap-1">
+                              <span>{isSelf ? 'You' : msg.username}</span>
+                              {msg.isHost && <Crown className="w-2.5 h-2.5 text-amber-300" />}
+                            </span>
+                            <span className="font-mono-num text-[9.5px] text-[var(--ink-tertiary)]">
+                              {formatChatTime(msg.timestamp)}
+                            </span>
+                          </div>
+                        )}
+
+                        <div
+                          className={`max-w-[84%] px-3 py-2 text-[13px] leading-relaxed break-words ${
+                            isSelf
+                              ? 'rounded-2xl rounded-tr-md text-white ring-1 ring-white/15'
+                              : 'rounded-2xl rounded-tl-md bg-white/[0.06] ring-1 ring-white/[0.08] text-[#eef0f8]'
+                          }`}
+                          style={
+                            isSelf
+                              ? {
+                                  background:
+                                    'color-mix(in srgb, var(--ambient-primary) 28%, rgba(255,255,255,0.08))',
+                                }
+                              : undefined
+                          }
+                        >
+                          {msg.text}
+                        </div>
+                      </div>
+                    );
+                  })}
+                  <div ref={chatEndRef} />
+                </div>
+              )}
+            </div>
+
+            {/* Chat Composer Dock */}
+            <form
+              onSubmit={handleSubmitChat}
+              className="px-3.5 py-3 border-t border-white/[0.08] shrink-0"
+            >
+              <div className="glass-input rounded-full pl-3.5 pr-1.5 py-1 flex items-center gap-2">
+                <input
+                  type="text"
+                  value={chatDraft}
+                  onChange={(e) => setChatDraft(e.target.value)}
+                  maxLength={400}
+                  placeholder="Message the room…"
+                  aria-label="Message the room"
+                  className="flex-1 min-w-0 bg-transparent text-[13px] text-[#f5f6fa] placeholder:text-white/40 focus:outline-none py-1"
+                />
+                <button
+                  type="submit"
+                  disabled={!chatDraft.trim()}
+                  className="tactile-icon w-8 h-8 rounded-full flex items-center justify-center text-white disabled:opacity-30 cursor-pointer disabled:cursor-default shrink-0"
+                  style={
+                    chatDraft.trim()
+                      ? {
+                          background:
+                            'color-mix(in srgb, var(--ambient-primary) 55%, rgba(255,255,255,0.16))',
+                        }
+                      : undefined
+                  }
+                  aria-label="Send message"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </form>
+          </div>
+        ) : (
+        /* Tab Content Area (Queue / Lyrics / People / Saved) */
+        <div ref={panelScrollRef} className="flex-1 min-h-0 overflow-y-auto thin-scroll">
+          <div>
           {/* ======================== QUEUE, REQUESTS & HISTORY ======================== */}
           {activeTab === 'queue' && (
             <div className="px-3 pb-4 flex flex-col gap-2">
@@ -1116,7 +1285,9 @@ const Sidebar: React.FC<SidebarProps> = ({
               )}
             </div>
           )}
+          </div>
         </div>
+        )}
       </aside>
     </>
   );

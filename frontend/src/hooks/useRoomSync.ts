@@ -5,6 +5,7 @@ import { YouTubeAudioController } from '../lib/youtubePlayer';
 import { BackgroundAudioKeepalive } from '../lib/backgroundAudio';
 import type { ActiveIdentity } from '../context/AuthContext';
 import type {
+  ChatMessage,
   ClientRoomState,
   LoopMode,
   RoomUser,
@@ -53,6 +54,7 @@ export function useRoomSync({
   const [queue, setQueue] = useState<Track[]>([]);
   const [history, setHistory] = useState<Track[]>([]);
   const [suggestions, setSuggestions] = useState<TrackSuggestion[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [voteThreshold, setVoteThreshold] = useState<number>(2);
   const [currentTrack, setCurrentTrack] = useState<Track | null>(null);
   const [videoId, setVideoId] = useState<string | null>(null);
@@ -895,6 +897,7 @@ export function useRoomSync({
       setQueue(room.queue || []);
       setHistory(room.history || []);
       setSuggestions(room.suggestions || []);
+      setMessages(room.messages || []);
       setVoteThreshold(room.voteThreshold || Math.max(2, Math.ceil(userList.length / 2)));
       setAllowGuestControl(room.allowGuestControl !== false);
       setLoopMode(room.loopMode || 'off');
@@ -989,6 +992,15 @@ export function useRoomSync({
       onToastRef.current(msg, 'success', 3200);
     };
 
+    const handleChatMessage = (msg: ChatMessage) => {
+      if (!msg?.id) return;
+      setMessages((prev) => {
+        if (prev.some((m) => m.id === msg.id)) return prev;
+        const next = [...prev, msg];
+        return next.length > 80 ? next.slice(-80) : next;
+      });
+    };
+
     const handleUserJoined = (data: { username: string; avatar?: string }) => {
       onToastRef.current(`${data.username} joined the room`, 'info', 2800, data.avatar);
     };
@@ -1012,6 +1024,7 @@ export function useRoomSync({
     socket.on('suggestions_updated', handleSuggestionsUpdated);
     socket.on('suggestion:created', handleSuggestionCreated);
     socket.on('suggestion:approved', handleSuggestionApproved);
+    socket.on('chat:message', handleChatMessage);
     socket.on('user:joined', handleUserJoined);
     socket.on('user:left', handleUserLeft);
     socket.on('force_disconnect', handleForceDisconnect);
@@ -1032,6 +1045,7 @@ export function useRoomSync({
       socket.off('suggestions_updated', handleSuggestionsUpdated);
       socket.off('suggestion:created', handleSuggestionCreated);
       socket.off('suggestion:approved', handleSuggestionApproved);
+      socket.off('chat:message', handleChatMessage);
       socket.off('user:joined', handleUserJoined);
       socket.off('user:left', handleUserLeft);
       socket.off('force_disconnect', handleForceDisconnect);
@@ -1292,6 +1306,15 @@ export function useRoomSync({
     [roomId]
   );
 
+  const sendChatMessage = useCallback(
+    (text: string) => {
+      const trimmed = text.trim();
+      if (!trimmed) return;
+      socket.emit('chat:send', { roomId, text: trimmed.slice(0, 400) });
+    },
+    [roomId]
+  );
+
   // Sync OS lock-screen / MediaSession metadata & hardware keys (play/pause/prev/next/seekto)
   useEffect(() => {
     if (currentTrack) {
@@ -1340,6 +1363,7 @@ export function useRoomSync({
     queue,
     history,
     suggestions,
+    messages,
     voteThreshold,
     currentTrack,
     videoId,
@@ -1384,5 +1408,6 @@ export function useRoomSync({
     voteSuggestion,
     approveSuggestion,
     rejectSuggestion,
+    sendChatMessage,
   };
 }

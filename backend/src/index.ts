@@ -8,7 +8,7 @@ import axios from 'axios';
 import jwt from 'jsonwebtoken';
 import { prisma } from './lib/prisma';
 import { RoomManager } from './managers/RoomManager';
-import { QueueItem, Room, TrackSuggestion } from './models';
+import { ChatMessage, QueueItem, Room, TrackSuggestion } from './models';
 import { getFastInnertube, parseAnyUrl, resolveTrackJIT, searchYouTubeTracks } from './utils/importer';
 import {
   handleStreamRequest,
@@ -1492,6 +1492,41 @@ io.on('connection', (socket: Socket) => {
 
     room.suggestions = room.suggestions.filter((s) => s.id !== data.suggestionId);
     emitSuggestions(room, roomId);
+  });
+
+  let lastChatAt = 0;
+  socket.on('chat:send', (data: { roomId: string; text: string }) => {
+    const roomId = data?.roomId?.trim().toLowerCase();
+    const room = roomId ? roomManager.getRoom(roomId) : undefined;
+    if (!room || typeof data?.text !== 'string') return;
+
+    const sender = room.users.find((u) => u.socketId === socket.id);
+    if (!sender) return;
+
+    const now = Date.now();
+    if (now - lastChatAt < 220) return;
+
+    const cleanedText = data.text.replace(/\s+/g, ' ').trim().slice(0, 400);
+    if (!cleanedText) return;
+    lastChatAt = now;
+
+    const msg: ChatMessage = {
+      id: crypto.randomUUID(),
+      userId: sender.id,
+      username: sender.username,
+      avatar: sender.avatar,
+      avatarColor: sender.avatarColor,
+      isHost: sender.isHost,
+      text: cleanedText,
+      timestamp: now,
+    };
+
+    room.messages.push(msg);
+    if (room.messages.length > 80) {
+      room.messages = room.messages.slice(-80);
+    }
+
+    io.to(roomId).emit('chat:message', msg);
   });
 
   socket.on('reaction:send', (data: { roomId: string; emoji: string; username?: string }) => {

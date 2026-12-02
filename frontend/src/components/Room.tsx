@@ -90,9 +90,11 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [failedThumbVideoId, setFailedThumbVideoId] = useState<string | null>(null);
   const [ambientPalette, setAmbientPalette] = useState(DEFAULT_PALETTE);
+  const [readChatCount, setReadChatCount] = useState(0);
 
   const desktopSearchInputRef = useRef<HTMLInputElement | null>(null);
   const mobileSearchInputRef = useRef<HTMLInputElement | null>(null);
+  const ambientVeilRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     recordRecentRoom(roomId);
@@ -119,6 +121,18 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
     onForceDisconnect: handleForceDisconnect,
     onToast: showToast,
   });
+
+  // Mark room chat messages as read while viewing Chat tab
+  const isViewingChat = isSidebarOpen && sidebarTab === 'chat';
+  useEffect(() => {
+    if (isViewingChat) {
+      setReadChatCount(sync.messages.length);
+    }
+  }, [isViewingChat, sync.messages.length]);
+
+  const unreadChatCount = isViewingChat
+    ? 0
+    : Math.max(0, sync.messages.length - readChatCount);
 
   const {
     reactions,
@@ -159,6 +173,13 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
     };
   }, [thumbnailUrl]);
 
+  const handleParallaxMove = useCallback((nx: number, ny: number) => {
+    const veil = ambientVeilRef.current;
+    if (!veil) return;
+    veil.style.setProperty('--bg-x', `${(-nx * 22).toFixed(1)}px`);
+    veil.style.setProperty('--bg-y', `${(-ny * 16).toFixed(1)}px`);
+  }, []);
+
   const focusSearch = useCallback(() => {
     if (typeof window !== 'undefined' && window.innerWidth >= 768) {
       desktopSearchInputRef.current?.focus();
@@ -169,7 +190,12 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
     }
   }, []);
 
-  // Global keyboard shortcuts (Space, Left/Right seek, Up/Down volume, M mute, L lyrics, / or Cmd+K search)
+  const openChat = useCallback(() => {
+    setSidebarTab('chat');
+    setIsSidebarOpen(true);
+  }, []);
+
+  // Global keyboard shortcuts (Space, Left/Right seek, Up/Down volume, M mute, L lyrics, C chat, / or Cmd+K search)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -206,6 +232,8 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
         sync.toggleMute();
       } else if (e.key.toLowerCase() === 'l') {
         setShowLyrics((v) => !v);
+      } else if (e.key.toLowerCase() === 'c') {
+        openChat();
       } else if (e.key === '/') {
         e.preventDefault();
         focusSearch();
@@ -214,7 +242,7 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [sync, focusSearch]);
+  }, [sync, focusSearch, openChat]);
 
   const handleCopyInvite = useCallback(() => {
     navigator.clipboard.writeText(window.location.href);
@@ -238,9 +266,12 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
     setIsSidebarOpen(true);
   };
 
-  const handleMobileOpenSheet = (mode: 'search' | 'queue' | 'people') => {
+  const handleMobileOpenSheet = (mode: 'search' | 'queue' | 'chat' | 'people') => {
     if (mode === 'people') {
       setSidebarTab('people');
+      setIsSidebarOpen(true);
+    } else if (mode === 'chat') {
+      setSidebarTab('chat');
       setIsSidebarOpen(true);
     } else if (mode === 'search') {
       setSidebarTab('queue');
@@ -262,10 +293,11 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
         } as React.CSSProperties
       }
     >
-      {/* Multi-Layered Chromatic Ambient Atmosphere */}
+      {/* Multi-Layered Chromatic Ambient Atmosphere with Pointer Parallax */}
       <div className="ambient-stage" aria-hidden="true">
         {thumbnailUrl && (
           <div
+            ref={ambientVeilRef}
             className="ambient-art-veil"
             style={{ backgroundImage: `url(${thumbnailUrl})` }}
           />
@@ -330,14 +362,19 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
         </div>
       )}
 
-      {/* Middle Workspace: Main Stage + Floating Right Glass Panel */}
-      <div className="relative z-10 flex-1 min-h-0 w-full flex md:px-6 md:pb-2.5 md:pt-1 md:gap-5 overflow-hidden">
+      {/* Middle Workspace: 3D Spatial Cover-Flow Stage + Floating Right Glass Panel */}
+      <div className="relative z-10 flex-1 min-h-0 w-full flex md:px-6 md:pb-1.5 md:pt-0.5 md:gap-5 overflow-hidden">
         <main className="flex-1 min-w-0 h-full flex flex-col">
           <PlayerStage
             currentTrack={sync.currentTrack}
             videoId={sync.videoId}
             thumbnailUrl={thumbnailUrl}
             onThumbnailError={() => setFailedThumbVideoId(sync.videoId)}
+            queue={sync.queue}
+            history={sync.history}
+            suggestions={sync.suggestions}
+            voteThreshold={sync.voteThreshold}
+            identity={identity}
             isPlaying={sync.isPlaying}
             isBuffering={sync.isBuffering}
             autoplayBlocked={sync.autoplayBlocked}
@@ -353,12 +390,19 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
             sendReaction={sendReaction}
             popoverRef={popoverRef}
             onTogglePlay={sync.togglePlay}
+            onPlayTrack={sync.playTrack}
+            onPlayNext={sync.playNext}
+            onPlayPrevious={sync.playPrevious}
             onUnlockAudio={sync.unlockAudio}
             onOpenSearch={focusSearch}
             onToggleLyrics={() => setShowLyrics((v) => !v)}
             onOpenPeople={handleOpenPeople}
             onCopyInvite={handleCopyInvite}
             onSeek={sync.seekTo}
+            onVoteSuggestion={sync.voteSuggestion}
+            onApproveSuggestion={sync.approveSuggestion}
+            onRejectSuggestion={sync.rejectSuggestion}
+            onParallaxMove={handleParallaxMove}
           />
         </main>
 
@@ -382,6 +426,8 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
           queue={sync.queue}
           history={sync.history}
           suggestions={sync.suggestions}
+          messages={sync.messages}
+          unreadChatCount={unreadChatCount}
           voteThreshold={sync.voteThreshold}
           users={sync.users}
           onTogglePlay={sync.togglePlay}
@@ -393,6 +439,7 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
           onVoteSuggestion={sync.voteSuggestion}
           onApproveSuggestion={sync.approveSuggestion}
           onRejectSuggestion={sync.rejectSuggestion}
+          onSendChatMessage={sync.sendChatMessage}
           onReorderQueue={sync.reorderQueue}
           onRemoveFromQueue={sync.removeFromQueue}
           onClearQueue={sync.clearQueue}
@@ -407,7 +454,7 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
         />
       </div>
 
-      {/* Unified Anchored Bottom Transport Dock (Desktop) & Integrated Mobile Controls */}
+      {/* Floating Top-Beam Glass Capsule & Sculpted Transport */}
       <PlaybackBar
         currentTrack={sync.currentTrack}
         videoId={sync.videoId}
@@ -426,15 +473,11 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
         isSidebarOpen={isSidebarOpen}
         queueCount={sync.queue.length}
         suggestionCount={sync.suggestions.length}
-        listenerCount={sync.users.length}
+        unreadChatCount={unreadChatCount}
         clockStats={sync.clockStats}
         canGoPrevious={sync.history.length > 0}
         canGoNext={Boolean(sync.currentTrack || sync.queue.length > 0)}
         isUserSeekingRef={sync.isUserSeekingRef}
-        reactionOpen={reactionOpen}
-        setReactionOpen={setReactionOpen}
-        sendReaction={sendReaction}
-        popoverRef={popoverRef}
         onProgressPreview={sync.setProgress}
         onSeekCommit={sync.seekTo}
         onTogglePlay={sync.togglePlay}
@@ -443,6 +486,7 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
         onCycleLoop={sync.cycleLoopMode}
         onToggleShuffle={sync.toggleShuffle}
         onToggleLyrics={() => setShowLyrics((v) => !v)}
+        onOpenChat={openChat}
         onToggleSidebar={() => setIsSidebarOpen((v) => !v)}
         onVolumeChange={sync.setVolume}
         onToggleMute={sync.toggleMute}

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { BACKEND_URL } from '../config';
 import { useAuth } from '../context/AuthContext';
+import { useLenisScroll } from '../hooks/useLenisScroll';
 import { useToast } from './Toast';
 import BrandMark from './BrandMark';
 import GuestNameModal from './GuestNameModal';
@@ -52,6 +53,9 @@ const Lobby: React.FC = () => {
   const [isCreating, setIsCreating] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [recentRooms] = useState<string[]>(() => loadRecentRooms());
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useLenisScroll(scrollContainerRef, true);
 
   const createRoom = async () => {
     if (!identity) return;
@@ -93,7 +97,11 @@ const Lobby: React.FC = () => {
   };
 
   return (
-    <div className="h-[100dvh] w-full flex flex-col bg-[#07070b] relative overflow-y-auto thin-scroll">
+    <div
+      ref={scrollContainerRef}
+      className="h-[100dvh] w-full bg-[#07070b] relative overflow-y-auto thin-scroll"
+    >
+      <div className="min-h-full w-full flex flex-col relative">
       {/* Nocturnal Ambient Atmosphere */}
       <div className="ambient-stage" aria-hidden="true">
         <div className="ambient-mesh" />
@@ -305,6 +313,7 @@ const Lobby: React.FC = () => {
           onDiscordLogin={() => loginWithDiscord('/')}
         />
       )}
+      </div>
     </div>
   );
 };
