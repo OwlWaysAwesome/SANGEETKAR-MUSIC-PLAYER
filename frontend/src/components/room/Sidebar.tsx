@@ -43,6 +43,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { BACKEND_URL } from '../../config';
 import { useLenisScroll } from '../../hooks/useLenisScroll';
 import LyricsPanel from '../LyricsPanel';
+import EmojiPicker from '../EmojiPicker';
 import SearchBar from './SearchBar';
 import type { ActiveIdentity } from '../../context/AuthContext';
 import type { ChatMessage, RoomUser, SavedPlaylist, Track, TrackSuggestion } from '../../types/room';
@@ -51,13 +52,6 @@ export type SidebarTab = 'queue' | 'chat' | 'lyrics' | 'people' | 'library';
 export type QueueSubView = 'upnext' | 'requests' | 'history';
 
 const CHAT_QUICK_REACTIONS = ['🔥', '❤️', '😂', '😮', '😢', '🙌'];
-const CHAT_EMOJI_PICKER = [
-  '😀', '😂', '🥹', '😍', '🤩', '😎',
-  '🔥', '❤️', '💜', '✨', '🎶', '🎧',
-  '💃', '🕺', '🙌', '👏', '💯', '⚡',
-  '😭', '🤯', '🫶', '🥳', '🌙', '🌊',
-  '👍', '👎', '🤝', '👑', '🚀', '🎤',
-];
 
 interface SidebarProps {
   isOpen: boolean;
@@ -272,7 +266,9 @@ const Sidebar: React.FC<SidebarProps> = ({
   const [chatDraft, setChatDraft] = useState('');
   const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
   const [reactingToMsgId, setReactingToMsgId] = useState<string | null>(null);
-  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [emojiPickerMode, setEmojiPickerMode] = useState<
+    null | { type: 'compose' } | { type: 'react'; messageId: string; username: string }
+  >(null);
 
   const panelScrollRef = useRef<HTMLDivElement | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
@@ -326,7 +322,7 @@ const Sidebar: React.FC<SidebarProps> = ({
     onSendChatMessage(cleaned, replyingTo?.id);
     setChatDraft('');
     setReplyingTo(null);
-    setShowEmojiPicker(false);
+    setEmojiPickerMode(null);
   };
 
   const handleInsertEmoji = (emoji: string) => {
@@ -499,6 +495,7 @@ const Sidebar: React.FC<SidebarProps> = ({
               ref={chatScrollRef}
               onClick={() => {
                 if (reactingToMsgId) setReactingToMsgId(null);
+                if (emojiPickerMode) setEmojiPickerMode(null);
               }}
               className="flex-1 min-h-0 overflow-y-auto thin-scroll px-3.5 py-2"
             >
@@ -650,7 +647,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                             </button>
                           </div>
 
-                          {/* Floating Per-Message Quick Reaction Bar */}
+                          {/* Floating Per-Message Quick Reaction Bar (+ full emoji picker) */}
                           {isPickingReaction && (
                             <div
                               onClick={(e) => e.stopPropagation()}
@@ -671,6 +668,23 @@ const Sidebar: React.FC<SidebarProps> = ({
                                   {emoji}
                                 </button>
                               ))}
+                              <div className="w-px h-4 bg-white/12 mx-0.5" aria-hidden="true" />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setReactingToMsgId(null);
+                                  setEmojiPickerMode({
+                                    type: 'react',
+                                    messageId: msg.id,
+                                    username: msg.username,
+                                  });
+                                }}
+                                className="w-7 h-7 rounded-full flex items-center justify-center text-white/65 hover:text-white hover:bg-white/14 transition-colors cursor-pointer"
+                                title="All emojis"
+                                aria-label="Choose any emoji reaction"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                              </button>
                             </div>
                           )}
                         </div>
@@ -708,6 +722,23 @@ const Sidebar: React.FC<SidebarProps> = ({
                                 </button>
                               );
                             })}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setReactingToMsgId(null);
+                                setEmojiPickerMode({
+                                  type: 'react',
+                                  messageId: msg.id,
+                                  username: msg.username,
+                                });
+                              }}
+                              className="w-5 h-5 rounded-full bg-white/[0.05] hover:bg-white/[0.12] ring-1 ring-white/[0.08] flex items-center justify-center text-white/55 hover:text-white transition-colors cursor-pointer"
+                              title="Add another emoji reaction"
+                              aria-label="Add another emoji reaction"
+                            >
+                              <Plus className="w-3 h-3" />
+                            </button>
                           </div>
                         )}
                       </div>
@@ -718,23 +749,29 @@ const Sidebar: React.FC<SidebarProps> = ({
               )}
             </div>
 
-            {/* Chat Composer Dock (with Reply Preview + Emoji Picker) */}
+            {/* Chat Composer Dock (with Reply Preview + Full-Unicode Emoji Picker) */}
             <div className="relative px-3.5 py-2.5 border-t border-white/[0.08] shrink-0 flex flex-col gap-2">
-              {/* Emoji Picker Popover */}
-              {showEmojiPicker && (
-                <div className="popover-enter absolute bottom-full left-3.5 right-3.5 mb-2 rounded-2xl glass-popover p-2.5 z-40">
-                  <div className="grid grid-cols-6 gap-1">
-                    {CHAT_EMOJI_PICKER.map((emoji) => (
-                      <button
-                        key={emoji}
-                        type="button"
-                        onClick={() => handleInsertEmoji(emoji)}
-                        className="h-8 rounded-lg flex items-center justify-center text-base hover:bg-white/12 transition-colors cursor-pointer"
-                      >
-                        {emoji}
-                      </button>
-                    ))}
-                  </div>
+              {/* Full Searchable Emoji Picker Popover (for Compose OR Message Reactions) */}
+              {emojiPickerMode && (
+                <div className="popover-enter absolute bottom-full left-3 right-3 mb-2 z-40">
+                  <EmojiPicker
+                    autoFocusSearch
+                    maxHeightClass="h-[220px]"
+                    title={
+                      emojiPickerMode.type === 'react'
+                        ? `React to ${emojiPickerMode.username}`
+                        : 'Emojis'
+                    }
+                    onClose={() => setEmojiPickerMode(null)}
+                    onSelect={(emoji) => {
+                      if (emojiPickerMode.type === 'react') {
+                        onReactChatMessage(emojiPickerMode.messageId, emoji);
+                        setEmojiPickerMode(null);
+                      } else {
+                        handleInsertEmoji(emoji);
+                      }
+                    }}
+                  />
                 </div>
               )}
 
@@ -764,13 +801,17 @@ const Sidebar: React.FC<SidebarProps> = ({
                 <div className="glass-input rounded-full pl-2 pr-1.5 py-1 flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setShowEmojiPicker((v) => !v)}
+                    onClick={() =>
+                      setEmojiPickerMode((cur) =>
+                        cur?.type === 'compose' ? null : { type: 'compose' }
+                      )
+                    }
                     className={`tactile-icon w-7 h-7 rounded-full flex items-center justify-center shrink-0 cursor-pointer ${
-                      showEmojiPicker
+                      emojiPickerMode?.type === 'compose'
                         ? 'bg-white/15 text-white'
                         : 'text-white/55 hover:text-white hover:bg-white/10'
                     }`}
-                    title="Insert emoji"
+                    title="All emojis"
                     aria-label="Insert emoji"
                   >
                     <Smile className="w-4 h-4" />

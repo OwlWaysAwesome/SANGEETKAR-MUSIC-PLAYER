@@ -1676,7 +1676,7 @@ io.on('connection', (socket: Socket) => {
     const sender = room.users.find((u) => u.socketId === socket.id);
     if (!sender) return;
 
-    const emoji = data.emoji.trim().slice(0, 8);
+    const emoji = data.emoji.trim().slice(0, 32);
     if (!emoji) return;
 
     const msg = room.messages.find((m) => m.id === data.messageId && m.kind !== 'system');
@@ -1708,7 +1708,7 @@ io.on('connection', (socket: Socket) => {
     const roomId = data?.roomId?.trim().toLowerCase();
     if (!roomId || !data?.emoji) return;
     socket.to(roomId).emit('reaction:broadcast', {
-      emoji: String(data.emoji).slice(0, 8),
+      emoji: String(data.emoji).slice(0, 32),
       username: data.username,
     });
   });
