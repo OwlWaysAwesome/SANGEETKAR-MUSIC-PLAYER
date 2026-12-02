@@ -826,6 +826,31 @@ io.on('connection', (socket: Socket) => {
     });
   });
 
+  const pushSystemChat = (
+    room: Room,
+    roomId: string,
+    text: string,
+    excludeSocket?: Socket
+  ) => {
+    const sysMsg: ChatMessage = {
+      id: crypto.randomUUID(),
+      kind: 'system',
+      userId: 'system',
+      username: 'System',
+      text,
+      timestamp: Date.now(),
+    };
+    room.messages.push(sysMsg);
+    if (room.messages.length > 80) {
+      room.messages = room.messages.slice(-80);
+    }
+    if (excludeSocket) {
+      excludeSocket.to(roomId).emit('chat:message', sysMsg);
+    } else {
+      io.to(roomId).emit('chat:message', sysMsg);
+    }
+  };
+
   socket.on(
     'join_room',
     async (payload: {
@@ -849,6 +874,7 @@ io.on('connection', (socket: Socket) => {
               username: removedUser.username,
               avatar: removedUser.avatar,
             });
+            pushSystemChat(prevRoom, prevRoomId, `${removedUser.username} has left the room`);
           }
         }
       }
@@ -899,6 +925,12 @@ io.on('connection', (socket: Socket) => {
       socket.join(roomId);
       socketRoomMap.set(socket.id, roomId);
 
+      // Post join system notice before room_state so the joining user sees it cleanly via room_state
+      // and existing listeners receive it in real time via chat:message (zero duplicates, zero jitter)
+      if (result.isNewJoin) {
+        pushSystemChat(result.room, roomId, `${result.user.username} joined the room`, socket);
+      }
+
       // Hydrate ONLY the joining client with full playback state so existing listeners NEVER jitter!
       socket.emit('role_assigned', { isHost: result.user.isHost, userId: canonicalUserId });
       socket.emit('room_state', roomManager.toClientState(result.room));
@@ -937,22 +969,6 @@ io.on('connection', (socket: Socket) => {
       socket.emit('room_state', roomManager.toClientState(room));
     }
   });
-
-  const pushSystemChat = (room: Room, roomId: string, text: string) => {
-    const sysMsg: ChatMessage = {
-      id: crypto.randomUUID(),
-      kind: 'system',
-      userId: 'system',
-      username: 'System',
-      text,
-      timestamp: Date.now(),
-    };
-    room.messages.push(sysMsg);
-    if (room.messages.length > 80) {
-      room.messages = room.messages.slice(-80);
-    }
-    io.to(roomId).emit('chat:message', sysMsg);
-  };
 
   socket.on('disconnect', () => {
     const roomId = socketRoomMap.get(socket.id);

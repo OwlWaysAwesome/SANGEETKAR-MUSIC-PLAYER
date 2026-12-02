@@ -13,7 +13,7 @@ import Sidebar, { type QueueSubView, type SidebarTab } from './room/Sidebar';
 import GuestNameModal from './GuestNameModal';
 
 const RECENT_ROOMS_KEY = 'sangeetkar_recent_rooms';
-const DEFAULT_PALETTE = { primary: '#7c6bf0', secondary: '#3b6ef5' };
+const DEFAULT_PALETTE = { primary: '#7c6bf0', secondary: '#3b6ef5', tertiary: '#c056d8' };
 
 function recordRecentRoom(roomId: string) {
   try {
@@ -28,10 +28,14 @@ function recordRecentRoom(roomId: string) {
 }
 
 /**
- * Derives a vivid, contrast-safe two-stop harmonic ambient palette from raw RGB.
- * Ensures every album cover projects a distinctly recognizable ambient glow across the room.
+ * Derives a vivid, contrast-safe three-stop harmonic ambient palette from raw RGB.
+ * Ensures every album cover projects a lush, living chromatic aurora across the room.
  */
-function buildAmbientPalette(r: number, g: number, b: number): { primary: string; secondary: string } {
+function buildAmbientPalette(
+  r: number,
+  g: number,
+  b: number
+): { primary: string; secondary: string; tertiary: string } {
   const rn = r / 255;
   const gn = g / 255;
   const bn = b / 255;
@@ -51,17 +55,20 @@ function buildAmbientPalette(r: number, g: number, b: number): { primary: string
 
   // If artwork is nearly monochrome, fall back to a cool silver-slate midnight glow
   if (sRaw < 0.06) {
-    return { primary: '#7884b8', secondary: '#3d4c7a' };
+    return { primary: '#7884b8', secondary: '#3d4c7a', tertiary: '#5a6ea8' };
   }
 
-  const s = Math.round(Math.min(86, Math.max(54, sRaw * 112)));
-  const l = Math.round(Math.min(62, Math.max(46, lRaw * 100)));
-  const h2 = Math.round((h + 32) % 360);
-  const l2 = Math.max(38, l - 9);
+  const s = Math.round(Math.min(86, Math.max(56, sRaw * 114)));
+  const l = Math.round(Math.min(60, Math.max(45, lRaw * 100)));
+  const h2 = Math.round((h + 36) % 360);
+  const h3 = Math.round((h + 324) % 360);
+  const l2 = Math.max(38, l - 8);
+  const l3 = Math.min(62, l + 4);
 
   return {
     primary: `hsl(${Math.round(h)} ${s}% ${l}%)`,
-    secondary: `hsl(${h2} ${Math.max(46, s - 6)}% ${l2}%)`,
+    secondary: `hsl(${h2} ${Math.max(48, s - 6)}% ${l2}%)`,
+    tertiary: `hsl(${h3} ${Math.max(46, s - 10)}% ${l3}%)`,
   };
 }
 
@@ -91,12 +98,16 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [failedThumbVideoId, setFailedThumbVideoId] = useState<string | null>(null);
   const [ambientPalette, setAmbientPalette] = useState(DEFAULT_PALETTE);
+  const [veilLayers, setVeilLayers] = useState<[string | null, string | null]>([null, null]);
+  const [activeVeilIdx, setActiveVeilIdx] = useState<0 | 1>(0);
   const [readChatCount, setReadChatCount] = useState(0);
 
   const desktopSearchInputRef = useRef<HTMLInputElement | null>(null);
   const mobileSearchInputRef = useRef<HTMLInputElement | null>(null);
   const chatInputRef = useRef<HTMLInputElement | null>(null);
   const ambientVeilRef = useRef<HTMLDivElement | null>(null);
+  const activeVeilIdxRef = useRef<0 | 1>(0);
+  const currentVeilUrlRef = useRef<string | null>(null);
 
   useEffect(() => {
     recordRecentRoom(roomId);
@@ -190,11 +201,62 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
     };
   }, [colorSampleUrl]);
 
+  // Dual-buffer smooth opacity crossfade for blurred album-art backdrop (eliminates background-image pop!)
+  useEffect(() => {
+    if (!thumbnailUrl) {
+      currentVeilUrlRef.current = null;
+      return;
+    }
+    if (thumbnailUrl === currentVeilUrlRef.current) return;
+    currentVeilUrlRef.current = thumbnailUrl;
+
+    let cancelled = false;
+    let raf1: number | null = null;
+    let raf2: number | null = null;
+    let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+    let committed = false;
+
+    const commitSwap = () => {
+      if (cancelled || committed) return;
+      committed = true;
+      if (fallbackTimer) clearTimeout(fallbackTimer);
+
+      const nextIdx: 0 | 1 = activeVeilIdxRef.current === 0 ? 1 : 0;
+      setVeilLayers((prev) =>
+        nextIdx === 0 ? [thumbnailUrl, prev[1]] : [prev[0], thumbnailUrl]
+      );
+      raf1 = requestAnimationFrame(() => {
+        raf2 = requestAnimationFrame(() => {
+          if (cancelled) return;
+          activeVeilIdxRef.current = nextIdx;
+          setActiveVeilIdx(nextIdx);
+        });
+      });
+    };
+
+    const img = new Image();
+    img.onload = commitSwap;
+    img.onerror = commitSwap;
+    img.src = thumbnailUrl;
+    if (img.complete) {
+      commitSwap();
+    } else {
+      fallbackTimer = setTimeout(commitSwap, 450);
+    }
+
+    return () => {
+      cancelled = true;
+      if (fallbackTimer) clearTimeout(fallbackTimer);
+      if (raf1 !== null) cancelAnimationFrame(raf1);
+      if (raf2 !== null) cancelAnimationFrame(raf2);
+    };
+  }, [thumbnailUrl]);
+
   const handleParallaxMove = useCallback((nx: number, ny: number) => {
     const veil = ambientVeilRef.current;
     if (!veil) return;
-    veil.style.setProperty('--bg-x', `${(-nx * 22).toFixed(1)}px`);
-    veil.style.setProperty('--bg-y', `${(-ny * 16).toFixed(1)}px`);
+    veil.style.setProperty('--bg-x', `${(-nx * 24).toFixed(2)}px`);
+    veil.style.setProperty('--bg-y', `${(-ny * 18).toFixed(2)}px`);
   }, []);
 
   const focusSearch = useCallback(() => {
@@ -290,19 +352,37 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
         {
           '--ambient-primary': activePalette.primary,
           '--ambient-secondary': activePalette.secondary,
+          '--ambient-tertiary': activePalette.tertiary,
         } as React.CSSProperties
       }
     >
-      {/* Multi-Layered Chromatic Ambient Atmosphere with Pointer Parallax */}
+      {/* Living Multi-Layered Animated Chromatic Ambient Atmosphere */}
       <div className="ambient-stage" aria-hidden="true">
-        {thumbnailUrl && (
-          <div
-            ref={ambientVeilRef}
-            className="ambient-art-veil"
-            style={{ backgroundImage: `url(${thumbnailUrl})` }}
-          />
-        )}
-        <div className="ambient-mesh" />
+        <div ref={ambientVeilRef} className="ambient-parallax-layer">
+          {veilLayers.map((layerUrl, idx) => (
+            <div
+              key={idx}
+              className={`ambient-art-veil ${
+                thumbnailUrl && activeVeilIdx === idx && layerUrl ? 'is-active' : ''
+              }`}
+              style={layerUrl ? { backgroundImage: `url(${layerUrl})` } : undefined}
+            />
+          ))}
+          <div className={`ambient-aurora ${!sync.isPlaying ? 'is-paused' : ''}`}>
+            <div
+              className="ambient-orb ambient-orb-1"
+              style={{ backgroundColor: activePalette.primary }}
+            />
+            <div
+              className="ambient-orb ambient-orb-2"
+              style={{ backgroundColor: activePalette.secondary }}
+            />
+            <div
+              className="ambient-orb ambient-orb-3"
+              style={{ backgroundColor: activePalette.tertiary }}
+            />
+          </div>
+        </div>
         <div className="ambient-vignette" />
       </div>
 

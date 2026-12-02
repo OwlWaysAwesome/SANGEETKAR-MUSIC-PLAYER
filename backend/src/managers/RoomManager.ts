@@ -84,7 +84,7 @@ export class RoomManager {
     return Math.max(0, room.anchorPosition + elapsedSec);
   }
 
-  joinRoom(input: JoinRoomInput): { user?: User; room?: Room; error?: 'banned' } {
+  joinRoom(input: JoinRoomInput): { user?: User; room?: Room; isNewJoin?: boolean; error?: 'banned' } {
     const { roomId, socketId, userId, isGuest, username, avatar, avatarColor } = input;
     let room = this.rooms.get(roomId);
     if (!room) {
@@ -115,6 +115,7 @@ export class RoomManager {
 
     // Deduplicate by canonical userId OR socketId (fixes ghost duplicate users on refresh!)
     const existingIdx = room.users.findIndex((u) => u.id === userId || u.socketId === socketId);
+    const isNewJoin = existingIdx === -1;
     if (existingIdx !== -1) {
       room.users[existingIdx] = user;
     } else {
@@ -122,7 +123,7 @@ export class RoomManager {
     }
 
     room.lastActivityAt = Date.now();
-    return { user, room };
+    return { user, room, isNewJoin };
   }
 
   updateUserProfile(roomId: string, socketId: string, updates: { username?: string; avatarColor?: string }): User | null {

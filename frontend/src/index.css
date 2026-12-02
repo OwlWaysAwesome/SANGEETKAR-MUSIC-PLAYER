@@ -23,9 +23,16 @@
   initial-value: #3b6ef5;
 }
 
+@property --ambient-tertiary {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #c056d8;
+}
+
 :root {
   --ambient-primary: #7c6bf0;
   --ambient-secondary: #3b6ef5;
+  --ambient-tertiary: #c056d8;
   --ink-primary: #f5f6fa;
   --ink-secondary: rgba(226, 231, 245, 0.72);
   --ink-tertiary: rgba(208, 215, 236, 0.56);
@@ -35,7 +42,10 @@
 }
 
 .ambient-theme-root {
-  transition: --ambient-primary 1.15s var(--ease-out-expo), --ambient-secondary 1.15s var(--ease-out-expo);
+  transition:
+    --ambient-primary 1.6s cubic-bezier(0.22, 1, 0.36, 1),
+    --ambient-secondary 1.6s cubic-bezier(0.22, 1, 0.36, 1),
+    --ambient-tertiary 1.6s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 * {
@@ -75,7 +85,8 @@ body,
 
 /* ==========================================================================
    AMBIENT CHROMATIC ATMOSPHERE
-   Deep obsidian canvas bathed in multi-layered album-art chromatic washes
+   Deep obsidian canvas bathed in animated, smoothly crossfading chromatic orbs
+   and dual-buffered album-art washes
    ========================================================================== */
 
 .ambient-stage {
@@ -87,18 +98,83 @@ body,
   background: #07070b;
 }
 
-.ambient-art-veil {
+/* Smooth RAF-driven parallax wrapper (no fighting CSS transform transition) */
+.ambient-parallax-layer {
   position: absolute;
-  inset: -18%;
-  background-size: cover;
-  background-position: center;
-  filter: blur(88px) saturate(185%) brightness(0.56);
-  opacity: 0.68;
-  transform: translate3d(var(--bg-x, 0px), var(--bg-y, 0px), 0) scale(1.16);
-  transition: opacity 1.2s var(--ease-out-expo), transform 0.7s var(--ease-out-expo), background-image 1.2s ease;
-  will-change: transform, opacity;
+  inset: -14%;
+  transform: translate3d(var(--bg-x, 0px), var(--bg-y, 0px), 0);
+  will-change: transform;
 }
 
+/* Dual-buffer crossfading artwork veil — pure GPU opacity crossfade on track switch */
+.ambient-art-veil {
+  position: absolute;
+  inset: -8%;
+  background-size: cover;
+  background-position: center;
+  filter: blur(88px) saturate(195%) brightness(0.54);
+  opacity: 0;
+  transform: scale(1.12);
+  transition: opacity 1.65s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+  animation: veilBreathe 28s ease-in-out infinite alternate;
+}
+
+.ambient-art-veil.is-active {
+  opacity: 0.62;
+}
+
+/* Animated 3-orb liquid chromatic aurora — background-color smoothly morphs in all browsers */
+.ambient-aurora {
+  position: absolute;
+  inset: -12%;
+  filter: blur(110px) saturate(155%);
+  opacity: 0.92;
+  transition: opacity 1.2s ease;
+  will-change: transform;
+}
+
+.ambient-aurora.is-paused {
+  opacity: 0.68;
+}
+
+.ambient-orb {
+  position: absolute;
+  border-radius: 9999px;
+  transition:
+    background-color 1.85s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 1.4s ease;
+  will-change: transform, background-color;
+}
+
+.ambient-orb-1 {
+  width: 62vmax;
+  height: 54vmax;
+  top: -12%;
+  left: -8%;
+  opacity: 0.56;
+  animation: ambientOrb1 18s ease-in-out infinite;
+}
+
+.ambient-orb-2 {
+  width: 58vmax;
+  height: 52vmax;
+  bottom: -14%;
+  right: -10%;
+  opacity: 0.5;
+  animation: ambientOrb2 23s ease-in-out infinite;
+}
+
+.ambient-orb-3 {
+  width: 48vmax;
+  height: 44vmax;
+  top: 22%;
+  left: 28%;
+  opacity: 0.36;
+  animation: ambientOrb3 27s ease-in-out infinite;
+}
+
+/* Preserved ambient-mesh for Lobby atmospheric backdrop */
 .ambient-mesh {
   position: absolute;
   inset: -22%;
@@ -115,29 +191,88 @@ body,
     ),
     radial-gradient(
       ellipse 46% 42% at 54% 8%,
-      color-mix(in srgb, var(--ambient-primary) 28%, transparent) 0%,
+      color-mix(in srgb, var(--ambient-tertiary) 30%, transparent) 0%,
       transparent 62%
     );
   filter: blur(68px) saturate(145%);
   opacity: 0.96;
-  transition: background 1.3s ease, opacity 0.9s ease;
-  animation: ambientDrift 24s ease-in-out infinite alternate;
+  animation: ambientDrift 22s ease-in-out infinite alternate;
 }
 
 .ambient-vignette {
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(circle at 50% 42%, transparent 22%, rgba(5, 5, 10, 0.52) 78%, rgba(4, 4, 8, 0.84) 100%),
-    linear-gradient(180deg, rgba(6, 6, 12, 0.36) 0%, transparent 24%, transparent 74%, rgba(5, 5, 10, 0.64) 100%);
+    radial-gradient(circle at 50% 42%, transparent 22%, rgba(5, 5, 10, 0.48) 78%, rgba(4, 4, 8, 0.84) 100%),
+    linear-gradient(180deg, rgba(6, 6, 12, 0.34) 0%, transparent 24%, transparent 74%, rgba(5, 5, 10, 0.64) 100%);
+}
+
+@keyframes veilBreathe {
+  0% {
+    transform: scale(1.1) translate3d(-1.2%, -0.8%, 0);
+  }
+  50% {
+    transform: scale(1.17) translate3d(1.4%, 1%, 0);
+  }
+  100% {
+    transform: scale(1.12) translate3d(-0.8%, 1.2%, 0);
+  }
+}
+
+@keyframes ambientOrb1 {
+  0% {
+    transform: translate3d(0%, 0%, 0) scale(1) rotate(0deg);
+  }
+  33% {
+    transform: translate3d(18%, 10%, 0) scale(1.14) rotate(14deg);
+  }
+  66% {
+    transform: translate3d(8%, 22%, 0) scale(0.94) rotate(-8deg);
+  }
+  100% {
+    transform: translate3d(0%, 0%, 0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes ambientOrb2 {
+  0% {
+    transform: translate3d(0%, 0%, 0) scale(1.04) rotate(0deg);
+  }
+  33% {
+    transform: translate3d(-16%, -12%, 0) scale(0.92) rotate(-12deg);
+  }
+  66% {
+    transform: translate3d(-8%, -20%, 0) scale(1.15) rotate(10deg);
+  }
+  100% {
+    transform: translate3d(0%, 0%, 0) scale(1.04) rotate(0deg);
+  }
+}
+
+@keyframes ambientOrb3 {
+  0% {
+    transform: translate3d(0%, 0%, 0) scale(0.95);
+  }
+  33% {
+    transform: translate3d(-14%, 14%, 0) scale(1.16);
+  }
+  66% {
+    transform: translate3d(16%, -10%, 0) scale(1.05);
+  }
+  100% {
+    transform: translate3d(0%, 0%, 0) scale(0.95);
+  }
 }
 
 @keyframes ambientDrift {
   0% {
-    transform: translate3d(-1.5%, -1%, 0) scale(1);
+    transform: translate3d(-3%, -2%, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(2.5%, 2%, 0) scale(1.07);
   }
   100% {
-    transform: translate3d(1.8%, 1.5%, 0) scale(1.05);
+    transform: translate3d(-1.5%, 3%, 0) scale(1.03);
   }
 }
 
@@ -539,22 +674,26 @@ body,
 
 .spatial-deck-plane {
   transform-style: preserve-3d;
-  transition: transform 380ms var(--ease-out-expo);
   will-change: transform;
 }
 
 .spatial-card-slot {
   transform-style: preserve-3d;
   transition:
-    transform 560ms var(--ease-out-expo),
-    opacity 440ms ease,
-    filter 440ms ease;
+    transform 680ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 500ms ease,
+    filter 500ms ease;
   will-change: transform, opacity;
 }
 
 .spatial-monolith {
   position: relative;
   background:
+    radial-gradient(
+      circle 260px at var(--glare-x, 50%) var(--glare-y, 24%),
+      rgba(255, 255, 255, 0.085) 0%,
+      transparent 72%
+    ),
     linear-gradient(
       165deg,
       rgba(255, 255, 255, 0.088) 0%,
@@ -571,7 +710,7 @@ body,
     inset 0 -1px 0 rgba(255, 255, 255, 0.04),
     0 34px 80px -22px color-mix(in srgb, var(--ambient-primary) 34%, rgba(0, 0, 0, 0.92)),
     0 18px 36px -14px rgba(0, 0, 0, 0.78);
-  transition: box-shadow 500ms ease, border-color 300ms ease;
+  transition: box-shadow 850ms ease, border-color 400ms ease;
 }
 
 .spatial-monolith-wing {
@@ -744,6 +883,8 @@ body,
 /* Reduced-motion accessibility */
 @media (prefers-reduced-motion: reduce) {
   .ambient-mesh,
+  .ambient-orb,
+  .ambient-art-veil,
   .eq-bar,
   .wave-bar,
   .stage-aura,
@@ -753,6 +894,7 @@ body,
   }
   .artwork-frame,
   .spatial-deck-plane,
+  .ambient-parallax-layer,
   .ambient-art-veil {
     transform: none;
   }

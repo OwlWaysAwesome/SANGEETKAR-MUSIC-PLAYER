@@ -226,31 +226,111 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
     prevReactionCountRef.current = reactions.length;
   }, [reactions.length]);
 
+  const parallaxRef = useRef<{
+    targetX: number;
+    targetY: number;
+    currentX: number;
+    currentY: number;
+    rafId: number | null;
+    lastTime: number;
+  }>({ targetX: 0, targetY: 0, currentX: 0, currentY: 0, rafId: null, lastTime: 0 });
+  const onParallaxMoveRef = useRef(onParallaxMove);
+  onParallaxMoveRef.current = onParallaxMove;
+
+  const scheduleParallaxLoop = useCallback(() => {
+    const p = parallaxRef.current;
+    if (p.rafId !== null) return;
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return;
+    }
+
+    p.lastTime = performance.now();
+
+    const step = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0.001, (now - p.lastTime) / 1000));
+      p.lastTime = now;
+
+      // Frame-rate-independent exponential damping — silky across 60Hz, 120Hz & 144Hz displays
+      const alpha = 1 - Math.exp(-5.8 * dt);
+      p.currentX += (p.targetX - p.currentX) * alpha;
+      p.currentY += (p.targetY - p.currentY) * alpha;
+
+      const settled =
+        Math.abs(p.targetX - p.currentX) < 0.0006 &&
+        Math.abs(p.targetY - p.currentY) < 0.0006;
+
+      if (settled) {
+        p.currentX = p.targetX;
+        p.currentY = p.targetY;
+      }
+
+      const plane = deckPlaneRef.current;
+      if (plane) {
+        const rotY = p.currentX * 5.2;
+        const rotX = -p.currentY * 3.8;
+        const shiftX = p.currentX * 7.5;
+        const shiftY = p.currentY * 4.5;
+        plane.style.transform = `translate3d(${shiftX.toFixed(2)}px, ${shiftY.toFixed(2)}px, 0) rotateX(${rotX.toFixed(3)}deg) rotateY(${rotY.toFixed(3)}deg)`;
+        plane.style.setProperty('--glare-x', `${(50 + p.currentX * 32).toFixed(1)}%`);
+        plane.style.setProperty('--glare-y', `${(26 + p.currentY * 24).toFixed(1)}%`);
+      }
+
+      onParallaxMoveRef.current?.(p.currentX, p.currentY);
+
+      if (settled) {
+        p.rafId = null;
+      } else {
+        p.rafId = requestAnimationFrame(step);
+      }
+    };
+
+    p.rafId = requestAnimationFrame(step);
+  }, []);
+
+  // Clean up parallax RAF on unmount and ease back to neutral during drag swipes
+  useEffect(() => {
+    if (isDraggingDeck) {
+      parallaxRef.current.targetX = 0;
+      parallaxRef.current.targetY = 0;
+      scheduleParallaxLoop();
+    }
+  }, [isDraggingDeck, scheduleParallaxLoop]);
+
+  useEffect(() => {
+    const p = parallaxRef.current;
+    return () => {
+      if (p.rafId !== null) {
+        cancelAnimationFrame(p.rafId);
+        p.rafId = null;
+      }
+    };
+  }, []);
+
   // Smooth desktop pointer parallax on the 3D deck + ambient atmosphere veil
   const handleStagePointerMove = useCallback(
     (e: React.PointerEvent<HTMLElement>) => {
       if (e.pointerType !== 'mouse' || isDraggingDeck) return;
       const el = stageRef.current;
-      const plane = deckPlaneRef.current;
-      if (!el || !plane) return;
+      if (!el) return;
       const rect = el.getBoundingClientRect();
-      const nx = ((e.clientX - rect.left) / rect.width - 0.5) * 2;
-      const ny = ((e.clientY - rect.top) / rect.height - 0.5) * 2;
+      const nx = Math.max(-1, Math.min(1, ((e.clientX - rect.left) / rect.width - 0.5) * 2));
+      const ny = Math.max(-1, Math.min(1, ((e.clientY - rect.top) / rect.height - 0.5) * 2));
 
-      const rotY = (nx * 3.8).toFixed(2);
-      const rotX = (-ny * 2.8).toFixed(2);
-      plane.style.transform = `rotateX(${rotX}deg) rotateY(${rotY}deg)`;
-      onParallaxMove?.(nx, ny);
+      parallaxRef.current.targetX = nx;
+      parallaxRef.current.targetY = ny;
+      scheduleParallaxLoop();
     },
-    [isDraggingDeck, onParallaxMove]
+    [isDraggingDeck, scheduleParallaxLoop]
   );
 
   const handleStagePointerLeave = useCallback(() => {
-    if (deckPlaneRef.current) {
-      deckPlaneRef.current.style.transform = 'rotateX(0deg) rotateY(0deg)';
-    }
-    onParallaxMove?.(0, 0);
-  }, [onParallaxMove]);
+    parallaxRef.current.targetX = 0;
+    parallaxRef.current.targetY = 0;
+    scheduleParallaxLoop();
+  }, [scheduleParallaxLoop]);
 
   // Visible window [-3..+3] around focused index (slot ±3 is opacity 0 for buttery slide-in/out!)
   const visibleTimelineCards = useMemo(() => {
