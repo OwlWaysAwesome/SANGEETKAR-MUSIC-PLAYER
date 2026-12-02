@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FastAverageColor } from 'fast-average-color';
+import { BACKEND_URL } from '../config';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from './Toast';
 import { useFloatingReactions } from './FloatingReactions';
@@ -27,8 +28,8 @@ function recordRecentRoom(roomId: string) {
 }
 
 /**
- * Derives a moody, contrast-safe two-stop harmonic ambient palette from raw RGB.
- * Prevents near-black or washed-out covers from flattening the liquid-glass atmosphere.
+ * Derives a vivid, contrast-safe two-stop harmonic ambient palette from raw RGB.
+ * Ensures every album cover projects a distinctly recognizable ambient glow across the room.
  */
 function buildAmbientPalette(r: number, g: number, b: number): { primary: string; secondary: string } {
   const rn = r / 255;
@@ -48,19 +49,19 @@ function buildAmbientPalette(r: number, g: number, b: number): { primary: string
   const lRaw = (max + min) / 2;
   const sRaw = delta === 0 ? 0 : delta / (1 - Math.abs(2 * lRaw - 1));
 
-  // If artwork is nearly monochrome, fall back to a cool midnight-indigo tint
-  if (sRaw < 0.08) {
-    return { primary: '#6972c9', secondary: '#3a54a8' };
+  // If artwork is nearly monochrome, fall back to a cool silver-slate midnight glow
+  if (sRaw < 0.06) {
+    return { primary: '#7884b8', secondary: '#3d4c7a' };
   }
 
-  const s = Math.round(Math.min(76, Math.max(46, sRaw * 100)));
-  const l = Math.round(Math.min(60, Math.max(46, lRaw * 100)));
-  const h2 = Math.round((h + 34) % 360);
-  const l2 = Math.max(38, l - 8);
+  const s = Math.round(Math.min(86, Math.max(54, sRaw * 112)));
+  const l = Math.round(Math.min(62, Math.max(46, lRaw * 100)));
+  const h2 = Math.round((h + 32) % 360);
+  const l2 = Math.max(38, l - 9);
 
   return {
     primary: `hsl(${Math.round(h)} ${s}% ${l}%)`,
-    secondary: `hsl(${h2} ${Math.max(40, s - 6)}% ${l2}%)`,
+    secondary: `hsl(${h2} ${Math.max(46, s - 6)}% ${l2}%)`,
   };
 }
 
@@ -94,6 +95,7 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
 
   const desktopSearchInputRef = useRef<HTMLInputElement | null>(null);
   const mobileSearchInputRef = useRef<HTMLInputElement | null>(null);
+  const chatInputRef = useRef<HTMLInputElement | null>(null);
   const ambientVeilRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -149,15 +151,30 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
       : `https://img.youtube.com/vi/${sync.videoId}/maxresdefault.jpg`
     : sync.currentTrack?.thumbnail || null;
 
-  const activePalette = thumbnailUrl ? ambientPalette : DEFAULT_PALETTE;
+  // CORS-safe backend proxy URL guarantees FastAverageColor ALWAYS extracts true cover colors!
+  const colorSampleUrl = sync.videoId
+    ? `${BACKEND_URL}/api/thumbnail/${sync.videoId}`
+    : sync.currentTrack?.thumbnail || null;
 
-  // Dynamic two-stop ambient chromatic extraction from active album art
+  const activePalette = colorSampleUrl ? ambientPalette : DEFAULT_PALETTE;
+
+  // Dynamic two-stop ambient chromatic extraction from active album cover
   useEffect(() => {
-    if (!thumbnailUrl) return;
+    if (!colorSampleUrl) {
+      setAmbientPalette(DEFAULT_PALETTE);
+      return;
+    }
     const fac = new FastAverageColor();
     let cancelled = false;
     fac
-      .getColorAsync(thumbnailUrl, { algorithm: 'dominant', crossOrigin: 'anonymous' })
+      .getColorAsync(colorSampleUrl, {
+        algorithm: 'dominant',
+        crossOrigin: 'anonymous',
+        ignoredColor: [
+          [0, 0, 0, 255, 22],
+          [255, 255, 255, 255, 22],
+        ],
+      })
       .then((color) => {
         if (!cancelled && color?.value) {
           const [r, g, b] = color.value;
@@ -171,7 +188,7 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
       cancelled = true;
       fac.destroy();
     };
-  }, [thumbnailUrl]);
+  }, [colorSampleUrl]);
 
   const handleParallaxMove = useCallback((nx: number, ny: number) => {
     const veil = ambientVeilRef.current;
@@ -193,56 +210,36 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
   const openChat = useCallback(() => {
     setSidebarTab('chat');
     setIsSidebarOpen(true);
+    setTimeout(() => chatInputRef.current?.focus(), 80);
   }, []);
 
-  // Global keyboard shortcuts (Space, Left/Right seek, Up/Down volume, M mute, L lyrics, C chat, / or Cmd+K search)
+  // Auto-focus chat input & type directly whenever the Chat window is open (all shortcuts removed!)
   useEffect(() => {
+    if (!isViewingChat || needsNickname || showProfileModal) return;
+
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      // Only auto-capture printable characters (ignore navigation/modifier keys)
+      if (e.key.length !== 1) return;
+
       const target = e.target as HTMLElement | null;
-      const isTyping =
+      const isAlreadyTyping =
         target &&
         (target.tagName === 'INPUT' ||
           target.tagName === 'TEXTAREA' ||
           target.isContentEditable);
+      if (isAlreadyTyping) return;
 
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        focusSearch();
-        return;
-      }
-
-      if (isTyping) return;
-
-      if (e.code === 'Space') {
-        e.preventDefault();
-        sync.togglePlay();
-      } else if (e.key === 'ArrowRight' && sync.canControl) {
-        e.preventDefault();
-        sync.seekTo(Math.min(sync.duration || sync.progress + 5, sync.progress + 5));
-      } else if (e.key === 'ArrowLeft' && sync.canControl) {
-        e.preventDefault();
-        sync.seekTo(Math.max(0, sync.progress - 5));
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        sync.setVolume(sync.volume + 5);
-      } else if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        sync.setVolume(sync.volume - 5);
-      } else if (e.key.toLowerCase() === 'm') {
-        sync.toggleMute();
-      } else if (e.key.toLowerCase() === 'l') {
-        setShowLyrics((v) => !v);
-      } else if (e.key.toLowerCase() === 'c') {
-        openChat();
-      } else if (e.key === '/') {
-        e.preventDefault();
-        focusSearch();
+      const input = chatInputRef.current;
+      if (input) {
+        // Focusing during keydown without preventDefault lets the browser insert this first keystroke directly!
+        input.focus();
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [sync, focusSearch, openChat]);
+  }, [isViewingChat, needsNickname, showProfileModal]);
 
   const handleCopyInvite = useCallback(() => {
     navigator.clipboard.writeText(window.location.href);
@@ -273,6 +270,7 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
     } else if (mode === 'chat') {
       setSidebarTab('chat');
       setIsSidebarOpen(true);
+      setTimeout(() => chatInputRef.current?.focus(), 120);
     } else if (mode === 'search') {
       setSidebarTab('queue');
       setIsSidebarOpen(true);
@@ -283,9 +281,11 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
     }
   };
 
+  const activeSuggestionCount = sync.allowGuestControl ? 0 : sync.suggestions.length;
+
   return (
     <div
-      className="h-[100dvh] w-full flex flex-col bg-[#07070b] relative overflow-hidden"
+      className="ambient-theme-root h-[100dvh] w-full flex flex-col bg-[#07070b] relative overflow-hidden"
       style={
         {
           '--ambient-primary': activePalette.primary,
@@ -321,7 +321,7 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
         canControl={sync.canControl}
         allowGuestControl={sync.allowGuestControl}
         queueCount={sync.queue.length}
-        suggestionCount={sync.suggestions.length}
+        suggestionCount={activeSuggestionCount}
         isSidebarOpen={isSidebarOpen}
         isBuffering={sync.isBuffering}
         clockStats={sync.clockStats}
@@ -380,6 +380,7 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
             autoplayBlocked={sync.autoplayBlocked}
             roomStatus={sync.roomStatus}
             canControl={sync.canControl}
+            allowGuestControl={sync.allowGuestControl}
             showLyrics={showLyrics}
             progress={sync.progress}
             duration={sync.duration}
@@ -425,7 +426,7 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
             showLyrics={showLyrics}
             isSidebarOpen={isSidebarOpen}
             queueCount={sync.queue.length}
-            suggestionCount={sync.suggestions.length}
+            suggestionCount={activeSuggestionCount}
             unreadChatCount={unreadChatCount}
             clockStats={sync.clockStats}
             canGoPrevious={sync.history.length > 0}
@@ -456,8 +457,10 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
           onQueueViewChange={setQueueView}
           onClose={() => setIsSidebarOpen(false)}
           mobileSearchInputRef={mobileSearchInputRef}
+          chatInputRef={chatInputRef}
           isHost={sync.isHost}
           canControl={sync.canControl}
+          allowGuestControl={sync.allowGuestControl}
           identity={identity}
           discordAuthEnabled={discordAuthEnabled}
           currentTrack={sync.currentTrack}
@@ -482,11 +485,13 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
           onApproveSuggestion={sync.approveSuggestion}
           onRejectSuggestion={sync.rejectSuggestion}
           onSendChatMessage={sync.sendChatMessage}
+          onReactChatMessage={sync.reactToChatMessage}
           onReorderQueue={sync.reorderQueue}
           onRemoveFromQueue={sync.removeFromQueue}
           onClearQueue={sync.clearQueue}
           onKickUser={sync.kickUser}
           onBanUser={sync.banUser}
+          onTransferHost={sync.transferHost}
           onLoginDiscord={() => loginWithDiscord(`/room/${roomId}`)}
           onCopyInvite={handleCopyInvite}
           onSeek={sync.seekTo}

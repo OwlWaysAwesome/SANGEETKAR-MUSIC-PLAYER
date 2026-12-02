@@ -11,6 +11,18 @@
   --color-border-subtle: rgba(255, 255, 255, 0.085);
 }
 
+@property --ambient-primary {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #7c6bf0;
+}
+
+@property --ambient-secondary {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #3b6ef5;
+}
+
 :root {
   --ambient-primary: #7c6bf0;
   --ambient-secondary: #3b6ef5;
@@ -20,6 +32,10 @@
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
   color-scheme: dark;
+}
+
+.ambient-theme-root {
+  transition: --ambient-primary 1.15s var(--ease-out-expo), --ambient-secondary 1.15s var(--ease-out-expo);
 }
 
 * {
@@ -495,14 +511,16 @@ body,
   animation: shimmerBar 1.5s ease-in-out infinite;
 }
 
-/* Lyrics depth-of-field edge fade */
+/* Lyrics depth-of-field edge fade & eased projection */
 .lyrics-line {
   transform-origin: left center;
   transition:
-    color 320ms ease,
-    transform 360ms var(--ease-out-expo),
-    opacity 320ms ease,
-    filter 320ms ease;
+    color 540ms var(--ease-out-expo),
+    transform 600ms var(--ease-out-expo),
+    opacity 540ms var(--ease-out-expo),
+    filter 540ms var(--ease-out-expo),
+    text-shadow 540ms ease;
+  will-change: transform, opacity;
 }
 
 .lyrics-container {

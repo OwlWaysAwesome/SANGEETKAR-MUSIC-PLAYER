@@ -1009,6 +1009,22 @@ export function useRoomSync({
       });
     };
 
+    const handleChatReactionUpdated = (data: {
+      messageId: string;
+      reactions: Record<string, string[]>;
+    }) => {
+      if (!data?.messageId) return;
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === data.messageId ? { ...m, reactions: data.reactions || {} } : m
+        )
+      );
+    };
+
+    const handleHostTransferred = (data: { fromUsername: string; toUsername: string }) => {
+      onToastRef.current(`${data.toUsername} is now the room host`, 'info', 3400);
+    };
+
     const handleUserJoined = (data: { username: string; avatar?: string }) => {
       onToastRef.current(`${data.username} joined the room`, 'info', 2800, data.avatar);
     };
@@ -1033,6 +1049,8 @@ export function useRoomSync({
     socket.on('suggestion:created', handleSuggestionCreated);
     socket.on('suggestion:approved', handleSuggestionApproved);
     socket.on('chat:message', handleChatMessage);
+    socket.on('chat:reaction_updated', handleChatReactionUpdated);
+    socket.on('host:transferred', handleHostTransferred);
     socket.on('user:joined', handleUserJoined);
     socket.on('user:left', handleUserLeft);
     socket.on('force_disconnect', handleForceDisconnect);
@@ -1054,6 +1072,8 @@ export function useRoomSync({
       socket.off('suggestion:created', handleSuggestionCreated);
       socket.off('suggestion:approved', handleSuggestionApproved);
       socket.off('chat:message', handleChatMessage);
+      socket.off('chat:reaction_updated', handleChatReactionUpdated);
+      socket.off('host:transferred', handleHostTransferred);
       socket.off('user:joined', handleUserJoined);
       socket.off('user:left', handleUserLeft);
       socket.off('force_disconnect', handleForceDisconnect);
@@ -1315,10 +1335,26 @@ export function useRoomSync({
   );
 
   const sendChatMessage = useCallback(
-    (text: string) => {
+    (text: string, replyToId?: string) => {
       const trimmed = text.trim();
       if (!trimmed) return;
-      socket.emit('chat:send', { roomId, text: trimmed.slice(0, 400) });
+      socket.emit('chat:send', { roomId, text: trimmed.slice(0, 400), replyToId });
+    },
+    [roomId]
+  );
+
+  const reactToChatMessage = useCallback(
+    (messageId: string, emoji: string) => {
+      if (!messageId || !emoji) return;
+      socket.emit('chat:react', { roomId, messageId, emoji });
+    },
+    [roomId]
+  );
+
+  const transferHost = useCallback(
+    (targetSocketId: string) => {
+      if (!isHostRef.current || !targetSocketId) return;
+      socket.emit('host:transfer_host', { roomId, targetSocketId });
     },
     [roomId]
   );
@@ -1408,6 +1444,7 @@ export function useRoomSync({
     toggleGuestControl,
     kickUser,
     banUser,
+    transferHost,
     leaveRoom,
     deleteRoom,
     updateRoomProfile,
@@ -1417,5 +1454,6 @@ export function useRoomSync({
     approveSuggestion,
     rejectSuggestion,
     sendChatMessage,
+    reactToChatMessage,
   };
 }

@@ -355,7 +355,7 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
               type="button"
               onClick={onToggleMute}
               className="tactile-icon w-8 h-8 rounded-full flex items-center justify-center text-[var(--ink-secondary)] hover:text-white hover:bg-white/[0.08] cursor-pointer"
-              title={isMuted ? 'Unmute (M)' : 'Mute (M)'}
+              title={isMuted ? 'Unmute' : 'Mute'}
               aria-label={isMuted ? 'Unmute' : 'Mute'}
             >
               {renderVolumeIcon()}
@@ -369,10 +369,6 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={effectiveVolume}
-              onKeyDown={(e) => {
-                if (e.key === 'ArrowRight' || e.key === 'ArrowUp') onVolumeChange(volume + 5);
-                if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') onVolumeChange(volume - 5);
-              }}
               onPointerDown={(e) => {
                 e.currentTarget.setPointerCapture(e.pointerId);
                 setIsDraggingVolume(true);
@@ -448,7 +444,7 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
               onClick={onTogglePlay}
               disabled={!videoId || !canControl}
               className="glass-play-ring w-12 h-12 rounded-full text-white flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-default"
-              title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
+              title={isPlaying ? 'Pause' : 'Play'}
               aria-label={isPlaying ? 'Pause' : 'Play'}
             >
               {isBuffering ? (
@@ -513,7 +509,7 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
                   ? 'bg-white/14 text-white ring-1 ring-white/20'
                   : 'text-[var(--ink-secondary)] hover:text-white hover:bg-white/[0.08]'
               }`}
-              title="Cinema lyrics (L)"
+              title="Cinema lyrics"
               aria-label="Toggle cinema lyrics"
               aria-pressed={showLyrics}
             >
@@ -524,7 +520,7 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
               type="button"
               onClick={onOpenChat}
               className="relative tactile-icon w-9 h-9 rounded-full flex items-center justify-center text-[var(--ink-secondary)] hover:text-white hover:bg-white/[0.08] cursor-pointer"
-              title="Room chat (C)"
+              title="Room chat"
               aria-label="Open room chat"
             >
               <MessageCircle className="w-[17px] h-[17px]" />

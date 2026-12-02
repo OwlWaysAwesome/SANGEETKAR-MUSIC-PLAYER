@@ -49,6 +49,7 @@ interface PlayerStageProps {
   isBuffering: boolean;
   autoplayBlocked: boolean;
   roomStatus: 'playing' | 'paused';
+  allowGuestControl: boolean;
   canControl: boolean;
   showLyrics: boolean;
   progress: number;
@@ -113,6 +114,7 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
   isBuffering,
   autoplayBlocked,
   roomStatus,
+  allowGuestControl,
   canControl,
   showLyrics,
   progress,
@@ -194,6 +196,13 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
     setBrowseOffset(0);
     setCardFlipped(false);
   }, [videoId]);
+
+  // Requests deck only applies in Host-Only mode; snap back to timeline in Open Jam
+  useEffect(() => {
+    if (allowGuestControl && deckMode === 'requests') {
+      setDeckMode('timeline');
+    }
+  }, [allowGuestControl, deckMode]);
 
   // Clamp browseOffset within available history/queue bounds
   const minOffset = -history.length;
@@ -535,52 +544,54 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
       ) : (
         <>
           {/* ================================================================
-              TOP STAGE MICRO-BAR: Timeline / Requests Switcher + Lenses
+              TOP STAGE MICRO-BAR: Host-Only Requests Switcher + Lenses
               ================================================================ */}
           <div className="w-full flex flex-wrap items-center justify-center gap-2 shrink-0 z-20 pt-0.5">
-            {/* Timeline | Requests 3D Deck Mode Switcher */}
-            <div className="glass-pill p-0.5 rounded-full flex items-center gap-0.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setDeckMode('timeline');
-                  triggerHaptic(6);
-                }}
-                className={`px-3 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
-                  deckMode === 'timeline'
-                    ? 'bg-white/14 text-white shadow-sm'
-                    : 'text-[var(--ink-tertiary)] hover:text-white/85'
-                }`}
-              >
-                Timeline
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setDeckMode('requests');
-                  setCardFlipped(false);
-                  triggerHaptic(6);
-                }}
-                className={`px-3 py-1 rounded-full text-[11px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
-                  deckMode === 'requests'
-                    ? 'bg-white/14 text-white shadow-sm'
-                    : 'text-[var(--ink-tertiary)] hover:text-white/85'
-                }`}
-              >
-                <span>Requests</span>
-                {suggestions.length > 0 && (
-                  <span
-                    className="font-mono-num text-[10px] px-1.5 rounded-full text-white"
-                    style={{
-                      backgroundColor:
-                        'color-mix(in srgb, var(--ambient-primary) 52%, rgba(255,255,255,0.14))',
-                    }}
-                  >
-                    {suggestions.length}
-                  </span>
-                )}
-              </button>
-            </div>
+            {/* Timeline | Requests 3D Deck Mode Switcher (Host-Only mode only!) */}
+            {!allowGuestControl && (
+              <div className="glass-pill p-0.5 rounded-full flex items-center gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeckMode('timeline');
+                    triggerHaptic(6);
+                  }}
+                  className={`px-3 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
+                    deckMode === 'timeline'
+                      ? 'bg-white/14 text-white shadow-sm'
+                      : 'text-[var(--ink-tertiary)] hover:text-white/85'
+                  }`}
+                >
+                  Timeline
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeckMode('requests');
+                    setCardFlipped(false);
+                    triggerHaptic(6);
+                  }}
+                  className={`px-3 py-1 rounded-full text-[11px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
+                    deckMode === 'requests'
+                      ? 'bg-white/14 text-white shadow-sm'
+                      : 'text-[var(--ink-tertiary)] hover:text-white/85'
+                  }`}
+                >
+                  <span>Requests</span>
+                  {suggestions.length > 0 && (
+                    <span
+                      className="font-mono-num text-[10px] px-1.5 rounded-full text-white"
+                      style={{
+                        backgroundColor:
+                          'color-mix(in srgb, var(--ambient-primary) 52%, rgba(255,255,255,0.14))',
+                      }}
+                    >
+                      {suggestions.length}
+                    </span>
+                  )}
+                </button>
+              </div>
+            )}
 
             {/* Stage Lens Controls (only when centered on live playing track) */}
             {deckMode === 'timeline' && (currentTrack || videoId) && !isBrowsingOtherTrack && (

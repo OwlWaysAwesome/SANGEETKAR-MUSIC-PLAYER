@@ -40,12 +40,19 @@ export interface TrackSuggestion {
 
 export interface ChatMessage {
   id: string;
+  kind?: 'user' | 'system';
   userId: string;
   username: string;
   avatar?: string;
   avatarColor?: string;
   isHost?: boolean;
   text: string;
+  replyTo?: {
+    id: string;
+    username: string;
+    text: string;
+  };
+  reactions?: Record<string, string[]>;
   timestamp: number;
 }
 

@@ -640,6 +640,53 @@ app.get('/api/lyrics', async (req, res) => {
   }
 });
 
+// --- CORS-safe YouTube Thumbnail Proxy (guarantees reliable ambient color extraction) ---
+const thumbCache = new Map<string, { buf: Buffer; contentType: string; expiresAt: number }>();
+
+app.get('/api/thumbnail/:videoId', async (req, res) => {
+  const videoId = String(req.params.videoId || '').trim();
+  if (!isValidVideoId(videoId)) {
+    return res.status(400).end();
+  }
+
+  const cached = thumbCache.get(videoId);
+  if (cached && cached.expiresAt > Date.now()) {
+    res.setHeader('Content-Type', cached.contentType);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    return res.send(cached.buf);
+  }
+
+  const urls = [
+    `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+    `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
+  ];
+
+  for (const url of urls) {
+    try {
+      const response = await axios.get(url, {
+        responseType: 'arraybuffer',
+        timeout: 6000,
+      });
+      const buf = Buffer.from(response.data);
+      const contentType = String(response.headers['content-type'] || 'image/jpeg');
+      if (thumbCache.size >= 200) {
+        const oldest = thumbCache.keys().next().value;
+        if (oldest) thumbCache.delete(oldest);
+      }
+      thumbCache.set(videoId, { buf, contentType, expiresAt: Date.now() + 60 * 60 * 1000 });
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      return res.send(buf);
+    } catch {
+      // try next resolution
+    }
+  }
+
+  return res.status(404).end();
+});
+
 // --- Rooms Route (works for Guests AND Discord users!) ---
 app.post('/api/rooms', (req, res) => {
   const authUserId = getBearerUserId(req);
@@ -891,6 +938,22 @@ io.on('connection', (socket: Socket) => {
     }
   });
 
+  const pushSystemChat = (room: Room, roomId: string, text: string) => {
+    const sysMsg: ChatMessage = {
+      id: crypto.randomUUID(),
+      kind: 'system',
+      userId: 'system',
+      username: 'System',
+      text,
+      timestamp: Date.now(),
+    };
+    room.messages.push(sysMsg);
+    if (room.messages.length > 80) {
+      room.messages = room.messages.slice(-80);
+    }
+    io.to(roomId).emit('chat:message', sysMsg);
+  };
+
   socket.on('disconnect', () => {
     const roomId = socketRoomMap.get(socket.id);
     if (!roomId) return;
@@ -905,6 +968,7 @@ io.on('connection', (socket: Socket) => {
           username: removedUser.username,
           avatar: removedUser.avatar,
         });
+        pushSystemChat(updatedRoom, roomId, `${removedUser.username} has left the room`);
       }
     }
   });
@@ -1254,6 +1318,24 @@ io.on('connection', (socket: Socket) => {
     });
   });
 
+  socket.on('host:transfer_host', (data: { roomId: string; targetSocketId: string }) => {
+    const roomId = data?.roomId?.trim().toLowerCase();
+    if (!roomId || !data?.targetSocketId) return;
+
+    const result = roomManager.transferHost(roomId, socket.id, data.targetSocketId);
+    if (!result) return;
+
+    const { room, previousHost, newHost } = result;
+    io.to(previousHost.socketId).emit('role_assigned', { isHost: false });
+    io.to(newHost.socketId).emit('role_assigned', { isHost: true });
+    io.to(roomId).emit('users_updated', room.users);
+    io.to(roomId).emit('host:transferred', {
+      fromUsername: previousHost.username,
+      toUsername: newHost.username,
+    });
+    pushSystemChat(room, roomId, `${previousHost.username} made ${newHost.username} the room host`);
+  });
+
   socket.on('leave_room', (data: { roomId: string }) => {
     const roomId = data?.roomId?.trim().toLowerCase();
     if (!roomId) return;
@@ -1269,6 +1351,7 @@ io.on('connection', (socket: Socket) => {
           username: removedUser.username,
           avatar: removedUser.avatar,
         });
+        pushSystemChat(updatedRoom, roomId, `${removedUser.username} has left the room`);
       }
     }
   });
@@ -1284,7 +1367,7 @@ io.on('connection', (socket: Socket) => {
     io.in(roomId).socketsLeave(roomId);
   });
 
-  // --- Participant Song & Playlist Suggestions (Vote-to-Approve + Host Approval) ---
+  // --- Participant Song & Playlist Suggestions (Host-Only mode: Vote-to-Approve + Host Approval) ---
   const emitSuggestions = (room: Room, roomId: string) => {
     io.to(roomId).emit('suggestions_updated', {
       suggestions: room.suggestions,
@@ -1367,6 +1450,31 @@ io.on('connection', (socket: Socket) => {
       const normalizedTracks = rawTracks
         .slice(0, 100)
         .map((t) => normalizeQueueItem(t, sender.username));
+
+      // In Open Jam mode (allowGuestControl === true), participants add straight to queue without approval!
+      if (room.allowGuestControl) {
+        room.queue.push(...normalizedTracks);
+        if (!room.currentVideoId && room.queue.length > 0) {
+          const firstTrack = room.queue.shift()!;
+          io.to(roomId).emit('queue_updated', room.queue);
+          await ensureResolved(firstTrack);
+          if (isValidVideoId(firstTrack.videoId)) {
+            const sync = roomManager.setPlaying(room, {
+              videoId: firstTrack.videoId,
+              track: firstTrack,
+              position: 0,
+            });
+            io.to(roomId).emit('sync:state', sync);
+            scheduleAutoAdvance(room, roomId);
+          }
+          prewarmNextInQueue(room, roomId);
+          return;
+        }
+        io.to(roomId).emit('queue_updated', room.queue);
+        prewarmNextInQueue(room, roomId);
+        return;
+      }
+
       const kind: 'track' | 'playlist' =
         data.kind === 'playlist' || normalizedTracks.length > 1 ? 'playlist' : 'track';
 
@@ -1434,7 +1542,7 @@ io.on('connection', (socket: Socket) => {
   socket.on('suggestion:vote', async (data: { roomId: string; suggestionId: string }) => {
     const roomId = data?.roomId?.trim().toLowerCase();
     const room = roomId ? roomManager.getRoom(roomId) : undefined;
-    if (!room || !data?.suggestionId) return;
+    if (!room || room.allowGuestControl || !data?.suggestionId) return;
 
     const sender = room.users.find((u) => u.socketId === socket.id);
     if (!sender) return;
@@ -1462,7 +1570,7 @@ io.on('connection', (socket: Socket) => {
     async (data: { roomId: string; suggestionId: string; playNext?: boolean }) => {
       const roomId = data?.roomId?.trim().toLowerCase();
       const room = roomId ? roomManager.getRoom(roomId) : undefined;
-      if (!room || !data?.suggestionId || !roomManager.hasControlPermission(room, socket.id)) return;
+      if (!room || !data?.suggestionId || !roomManager.isRoomHost(room, socket.id)) return;
 
       const suggestion = room.suggestions.find((s) => s.id === data.suggestionId);
       if (!suggestion) return;
@@ -1486,7 +1594,7 @@ io.on('connection', (socket: Socket) => {
     if (!suggestion) return;
 
     const canRemove =
-      roomManager.hasControlPermission(room, socket.id) ||
+      roomManager.isRoomHost(room, socket.id) ||
       suggestion.suggestedBy.userId === sender.id;
     if (!canRemove) return;
 
@@ -1495,7 +1603,7 @@ io.on('connection', (socket: Socket) => {
   });
 
   let lastChatAt = 0;
-  socket.on('chat:send', (data: { roomId: string; text: string }) => {
+  socket.on('chat:send', (data: { roomId: string; text: string; replyToId?: string }) => {
     const roomId = data?.roomId?.trim().toLowerCase();
     const room = roomId ? roomManager.getRoom(roomId) : undefined;
     if (!room || typeof data?.text !== 'string') return;
@@ -1510,14 +1618,29 @@ io.on('connection', (socket: Socket) => {
     if (!cleanedText) return;
     lastChatAt = now;
 
+    let replyTo: ChatMessage['replyTo'];
+    if (typeof data.replyToId === 'string' && data.replyToId) {
+      const target = room.messages.find((m) => m.id === data.replyToId && m.kind !== 'system');
+      if (target) {
+        replyTo = {
+          id: target.id,
+          username: target.username,
+          text: target.text.slice(0, 120),
+        };
+      }
+    }
+
     const msg: ChatMessage = {
       id: crypto.randomUUID(),
+      kind: 'user',
       userId: sender.id,
       username: sender.username,
       avatar: sender.avatar,
       avatarColor: sender.avatarColor,
       isHost: sender.isHost,
       text: cleanedText,
+      replyTo,
+      reactions: {},
       timestamp: now,
     };
 
@@ -1527,6 +1650,42 @@ io.on('connection', (socket: Socket) => {
     }
 
     io.to(roomId).emit('chat:message', msg);
+  });
+
+  socket.on('chat:react', (data: { roomId: string; messageId: string; emoji: string }) => {
+    const roomId = data?.roomId?.trim().toLowerCase();
+    const room = roomId ? roomManager.getRoom(roomId) : undefined;
+    if (!room || !data?.messageId || typeof data?.emoji !== 'string') return;
+
+    const sender = room.users.find((u) => u.socketId === socket.id);
+    if (!sender) return;
+
+    const emoji = data.emoji.trim().slice(0, 8);
+    if (!emoji) return;
+
+    const msg = room.messages.find((m) => m.id === data.messageId && m.kind !== 'system');
+    if (!msg) return;
+
+    if (!msg.reactions) msg.reactions = {};
+    const list = msg.reactions[emoji] || [];
+    const idx = list.indexOf(sender.id);
+    if (idx >= 0) {
+      list.splice(idx, 1);
+      if (list.length === 0) {
+        delete msg.reactions[emoji];
+      } else {
+        msg.reactions[emoji] = list;
+      }
+    } else {
+      // Cap distinct emojis per message at 12
+      if (!msg.reactions[emoji] && Object.keys(msg.reactions).length >= 12) return;
+      msg.reactions[emoji] = [...list, sender.id];
+    }
+
+    io.to(roomId).emit('chat:reaction_updated', {
+      messageId: msg.id,
+      reactions: msg.reactions,
+    });
   });
 
   socket.on('reaction:send', (data: { roomId: string; emoji: string; username?: string }) => {

@@ -45,7 +45,6 @@ function getPlatformLabel(url: string): string {
 
 const SearchBar: React.FC<SearchBarProps> = ({
   inputRef,
-  isHost = false,
   canControl,
   mode,
   placeholder,
@@ -60,7 +59,7 @@ const SearchBar: React.FC<SearchBarProps> = ({
 }) => {
   const effectiveMode: 'control' | 'suggest' = mode ?? (canControl ? 'control' : 'suggest');
   const isSuggestMode = effectiveMode === 'suggest';
-  const showSuggestAction = !isHost && Boolean(onSuggestTrack);
+  const showSuggestAction = false;
   const resolvedPlaceholder =
     placeholder ??
     (isSuggestMode
@@ -73,7 +72,6 @@ const SearchBar: React.FC<SearchBarProps> = ({
   const [isSearching, setIsSearching] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
-  const [isFocused, setIsFocused] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [error, setError] = useState('');
 
@@ -90,7 +88,6 @@ const SearchBar: React.FC<SearchBarProps> = ({
     const onPointerDown = (e: MouseEvent) => {
       if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) {
         setIsOpen(false);
-        setIsFocused(false);
         setActiveIndex(-1);
       }
     };
@@ -407,7 +404,6 @@ const SearchBar: React.FC<SearchBarProps> = ({
           aria-autocomplete="list"
           value={query}
           onFocus={() => {
-            setIsFocused(true);
             if (trimmedQuery && (isUrlInput || visibleSuggestions.length > 0 || visibleTracks.length > 0)) {
               setIsOpen(true);
             }
@@ -456,14 +452,7 @@ const SearchBar: React.FC<SearchBarProps> = ({
                 : 'Search'}
             </button>
           </div>
-        ) : (
-          !compact &&
-          !isFocused && (
-            <kbd className="hidden lg:inline-flex items-center gap-0.5 px-2 py-0.5 mr-1.5 rounded-full bg-white/[0.06] ring-1 ring-white/10 font-mono-num text-[10px] text-[var(--ink-tertiary)] select-none">
-              ⌘K
-            </kbd>
-          )
-        )}
+        ) : null}
       </div>
 
       {/* Inline Error Banner */}

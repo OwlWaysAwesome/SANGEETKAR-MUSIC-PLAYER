@@ -46,6 +46,8 @@ function formatLyricTimestamp(sec: number): string {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
+const DEFAULT_LYRICS_OFFSET_SEC = -1.5;
+
 const LyricsPanel: React.FC<LyricsPanelProps> = ({
   currentTrack,
   progress,
@@ -60,13 +62,14 @@ const LyricsPanel: React.FC<LyricsPanelProps> = ({
   const [syncedLyrics, setSyncedLyrics] = useState<LyricLine[]>([]);
   const [plainLyrics, setPlainLyrics] = useState<string>('');
   const [matchedMeta, setMatchedMeta] = useState<{ trackName?: string; artistName?: string } | null>(null);
-  const [offsetSec, setOffsetSec] = useState<number>(0);
+  const [offsetSec, setOffsetSec] = useState<number>(DEFAULT_LYRICS_OFFSET_SEC);
   const [showManualSearch, setShowManualSearch] = useState(false);
   const [manualQuery, setManualQuery] = useState('');
 
   const containerRef = useRef<HTMLDivElement>(null);
   const lineRefs = useRef<Map<number, HTMLElement>>(new Map());
   const abortRef = useRef<AbortController | null>(null);
+  const scrollRafRef = useRef<number | null>(null);
 
   const trackVideoId = currentTrack?.videoId || null;
   const trackTitle = currentTrack?.title || '';
@@ -139,9 +142,9 @@ const LyricsPanel: React.FC<LyricsPanelProps> = ({
     []
   );
 
-  // Fetch lyrics automatically whenever the track changes
+  // Fetch lyrics automatically whenever the track changes (delayed 1.5s by default)
   useEffect(() => {
-    setOffsetSec(0);
+    setOffsetSec(DEFAULT_LYRICS_OFFSET_SEC);
     setShowManualSearch(false);
     setManualQuery('');
 
@@ -166,19 +169,70 @@ const LyricsPanel: React.FC<LyricsPanelProps> = ({
   const activeLine = useMemo(() => {
     if (syncedLyrics.length === 0) return -1;
     for (let i = syncedLyrics.length - 1; i >= 0; i--) {
-      if (effectiveProgress >= syncedLyrics[i].time - 0.25) {
+      if (effectiveProgress >= syncedLyrics[i].time) {
         return i;
       }
     }
     return -1;
   }, [effectiveProgress, syncedLyrics]);
 
+  // Silky RAF eased scroll projection (easeOutQuart over 640ms)
   useEffect(() => {
     if (activeLine < 0) return;
     const lineEl = lineRefs.current.get(activeLine);
-    if (lineEl && containerRef.current) {
-      lineEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const container = containerRef.current;
+    if (!lineEl || !container) return;
+
+    if (scrollRafRef.current !== null) {
+      cancelAnimationFrame(scrollRafRef.current);
+      scrollRafRef.current = null;
     }
+
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+    const lineRect = lineEl.getBoundingClientRect();
+    const containerRect = container.getBoundingClientRect();
+    const targetTop = Math.max(
+      0,
+      container.scrollTop +
+        (lineRect.top - containerRect.top) -
+        container.clientHeight * 0.44 +
+        lineRect.height / 2
+    );
+
+    if (prefersReduced) {
+      container.scrollTop = targetTop;
+      return;
+    }
+
+    const startTop = container.scrollTop;
+    const distance = targetTop - startTop;
+    if (Math.abs(distance) < 1) return;
+
+    const durationMs = 640;
+    const startTime = performance.now();
+
+    const step = (now: number) => {
+      const t = Math.min(1, (now - startTime) / durationMs);
+      const eased = 1 - Math.pow(1 - t, 4);
+      container.scrollTop = startTop + distance * eased;
+      if (t < 1) {
+        scrollRafRef.current = requestAnimationFrame(step);
+      } else {
+        scrollRafRef.current = null;
+      }
+    };
+
+    scrollRafRef.current = requestAnimationFrame(step);
+
+    return () => {
+      if (scrollRafRef.current !== null) {
+        cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
+    };
   }, [activeLine]);
 
   const setLineRef = useCallback((index: number, el: HTMLElement | null) => {
@@ -191,7 +245,7 @@ const LyricsPanel: React.FC<LyricsPanelProps> = ({
     const q = manualQuery.trim();
     if (!q) return;
     setShowManualSearch(false);
-    setOffsetSec(0);
+    setOffsetSec(DEFAULT_LYRICS_OFFSET_SEC);
     fetchLyrics({ manualQ: q, duration: effectiveDuration });
   };
 
@@ -228,7 +282,7 @@ const LyricsPanel: React.FC<LyricsPanelProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          {/* Sync timing offset nudge (-0.5s / +0.5s) */}
+          {/* Sync timing offset nudge (-0.5s / +0.5s, defaults to -1.5s) */}
           {state === 'found' && syncedLyrics.length > 0 && (
             <div className="flex items-center gap-0.5 rounded-full bg-white/[0.05] ring-1 ring-white/[0.08] px-1 py-0.5">
               <button
@@ -242,12 +296,12 @@ const LyricsPanel: React.FC<LyricsPanelProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setOffsetSec(0)}
-                disabled={offsetSec === 0}
-                className="font-mono-num text-[10px] px-1.5 text-white/75 hover:text-white disabled:text-white/40 cursor-pointer disabled:cursor-default"
-                title="Lyrics timing offset (click to reset)"
+                onClick={() => setOffsetSec(DEFAULT_LYRICS_OFFSET_SEC)}
+                disabled={offsetSec === DEFAULT_LYRICS_OFFSET_SEC}
+                className="font-mono-num text-[10px] px-1.5 text-white/75 hover:text-white disabled:text-white/50 cursor-pointer disabled:cursor-default"
+                title="Lyrics timing offset (click to reset to -1.5s default)"
               >
-                {offsetSec === 0 ? 'Sync' : `${offsetSec > 0 ? '+' : ''}${offsetSec.toFixed(1)}s`}
+                {`${offsetSec > 0 ? '+' : ''}${offsetSec.toFixed(1)}s`}
               </button>
               <button
                 type="button"

@@ -167,6 +167,34 @@ export class RoomManager {
     return Boolean(user?.isHost);
   }
 
+  transferHost(
+    roomId: string,
+    currentHostSocketId: string,
+    targetIdentifier: string
+  ): { room: Room; previousHost: User; newHost: User } | null {
+    const room = this.rooms.get(roomId);
+    if (!room) return null;
+
+    const previousHost = room.users.find(
+      (u) => u.socketId === currentHostSocketId || u.id === currentHostSocketId
+    );
+    if (!previousHost || !previousHost.isHost) return null;
+
+    const newHost = room.users.find(
+      (u) =>
+        (u.socketId === targetIdentifier || u.id === targetIdentifier) &&
+        u.id !== previousHost.id
+    );
+    if (!newHost) return null;
+
+    room.hostId = newHost.id;
+    for (const u of room.users) {
+      u.isHost = u.id === newHost.id;
+    }
+    room.lastActivityAt = Date.now();
+    return { room, previousHost, newHost };
+  }
+
   /**
    * Start or resume playback with a scheduled future anchor so distant listeners start on the same beat.
    */

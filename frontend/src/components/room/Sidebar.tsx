@@ -14,7 +14,10 @@ import {
   Pause,
   Play,
   Plus,
+  Reply,
   Send,
+  Smile,
+  SmilePlus,
   Sparkles,
   Trash2,
   Users,
@@ -47,6 +50,15 @@ import type { ChatMessage, RoomUser, SavedPlaylist, Track, TrackSuggestion } fro
 export type SidebarTab = 'queue' | 'chat' | 'lyrics' | 'people' | 'library';
 export type QueueSubView = 'upnext' | 'requests' | 'history';
 
+const CHAT_QUICK_REACTIONS = ['🔥', '❤️', '😂', '😮', '😢', '🙌'];
+const CHAT_EMOJI_PICKER = [
+  '😀', '😂', '🥹', '😍', '🤩', '😎',
+  '🔥', '❤️', '💜', '✨', '🎶', '🎧',
+  '💃', '🕺', '🙌', '👏', '💯', '⚡',
+  '😭', '🤯', '🫶', '🥳', '🌙', '🌊',
+  '👍', '👎', '🤝', '👑', '🚀', '🎤',
+];
+
 interface SidebarProps {
   isOpen: boolean;
   activeTab: SidebarTab;
@@ -55,7 +67,9 @@ interface SidebarProps {
   onQueueViewChange: (view: QueueSubView) => void;
   onClose: () => void;
   mobileSearchInputRef: React.RefObject<HTMLInputElement | null>;
+  chatInputRef: React.RefObject<HTMLInputElement | null>;
   isHost: boolean;
+  allowGuestControl: boolean;
   canControl: boolean;
   identity: ActiveIdentity | null;
   discordAuthEnabled: boolean;
@@ -80,12 +94,14 @@ interface SidebarProps {
   onVoteSuggestion: (suggestionId: string) => void;
   onApproveSuggestion: (suggestionId: string, playNext?: boolean) => void;
   onRejectSuggestion: (suggestionId: string) => void;
-  onSendChatMessage: (text: string) => void;
+  onSendChatMessage: (text: string, replyToId?: string) => void;
+  onReactChatMessage: (messageId: string, emoji: string) => void;
   onReorderQueue: (newQueue: Track[]) => void;
   onRemoveFromQueue: (index: number) => void;
   onClearQueue: () => void;
   onKickUser: (socketId: string) => void;
   onBanUser: (socketId: string) => void;
+  onTransferHost: (socketId: string) => void;
   onLoginDiscord: () => void;
   onCopyInvite: () => void;
   onSeek: (sec: number) => void;
@@ -208,7 +224,9 @@ const Sidebar: React.FC<SidebarProps> = ({
   onQueueViewChange,
   onClose,
   mobileSearchInputRef,
+  chatInputRef,
   isHost,
+  allowGuestControl,
   canControl,
   identity,
   discordAuthEnabled,
@@ -234,11 +252,13 @@ const Sidebar: React.FC<SidebarProps> = ({
   onApproveSuggestion,
   onRejectSuggestion,
   onSendChatMessage,
+  onReactChatMessage,
   onReorderQueue,
   onRemoveFromQueue,
   onClearQueue,
   onKickUser,
   onBanUser,
+  onTransferHost,
   onLoginDiscord,
   onCopyInvite,
   onSeek,
@@ -250,6 +270,9 @@ const Sidebar: React.FC<SidebarProps> = ({
   const [expandedPlaylistId, setExpandedPlaylistId] = useState<string | null>(null);
   const [expandedSuggestionId, setExpandedSuggestionId] = useState<string | null>(null);
   const [chatDraft, setChatDraft] = useState('');
+  const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
+  const [reactingToMsgId, setReactingToMsgId] = useState<string | null>(null);
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
 
   const panelScrollRef = useRef<HTMLDivElement | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
@@ -262,6 +285,13 @@ const Sidebar: React.FC<SidebarProps> = ({
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
+
+  // Requests sub-tab only applies in Host-Only mode; return to Up Next when Open Jam is active
+  useEffect(() => {
+    if (allowGuestControl && queueView === 'requests') {
+      onQueueViewChange('upnext');
+    }
+  }, [allowGuestControl, queueView, onQueueViewChange]);
 
   useEffect(() => {
     if (activeTab !== 'library' || !identity?.isDiscord) return;
@@ -293,8 +323,15 @@ const Sidebar: React.FC<SidebarProps> = ({
     e.preventDefault();
     const cleaned = chatDraft.trim();
     if (!cleaned) return;
-    onSendChatMessage(cleaned);
+    onSendChatMessage(cleaned, replyingTo?.id);
     setChatDraft('');
+    setReplyingTo(null);
+    setShowEmojiPicker(false);
+  };
+
+  const handleInsertEmoji = (emoji: string) => {
+    setChatDraft((prev) => `${prev}${emoji}`.slice(0, 400));
+    chatInputRef.current?.focus();
   };
 
   const activeTabIndex = TABS.findIndex((t) => t.id === activeTab);
@@ -428,7 +465,7 @@ const Sidebar: React.FC<SidebarProps> = ({
               const Icon = tab.icon;
               const active = activeTab === tab.id;
               const showDot =
-                (tab.id === 'queue' && suggestions.length > 0) ||
+                (tab.id === 'queue' && !allowGuestControl && suggestions.length > 0) ||
                 (tab.id === 'chat' && unreadChatCount > 0 && !active);
               return (
                 <button
@@ -460,6 +497,9 @@ const Sidebar: React.FC<SidebarProps> = ({
           <div className="flex-1 min-h-0 flex flex-col">
             <div
               ref={chatScrollRef}
+              onClick={() => {
+                if (reactingToMsgId) setReactingToMsgId(null);
+              }}
               className="flex-1 min-h-0 overflow-y-auto thin-scroll px-3.5 py-2"
             >
               {messages.length === 0 ? (
@@ -471,23 +511,43 @@ const Sidebar: React.FC<SidebarProps> = ({
                     Room chat is quiet
                   </p>
                   <p className="text-xs text-[var(--ink-tertiary)] max-w-[230px] leading-relaxed">
-                    Drop a message while listening together. Everyone in the room sees it instantly.
+                    Just start typing to send a message — reply, react, or drop emojis live.
                   </p>
                 </div>
               ) : (
                 <div className="flex flex-col gap-1.5 pb-2">
                   {messages.map((msg, idx) => {
+                    // System notices (e.g. "<username> has left the room" / host transfer)
+                    if (msg.kind === 'system') {
+                      return (
+                        <div
+                          key={msg.id}
+                          className="my-1.5 px-3 py-1 flex items-center justify-center"
+                        >
+                          <span className="text-[11px] text-[var(--ink-tertiary)] text-center bg-white/[0.03] ring-1 ring-white/[0.06] px-2.5 py-0.5 rounded-full">
+                            {msg.text}
+                          </span>
+                        </div>
+                      );
+                    }
+
                     const isSelf = Boolean(identity && msg.userId === identity.id);
                     const prev = idx > 0 ? messages[idx - 1] : null;
                     const grouped =
                       Boolean(prev) &&
+                      prev!.kind !== 'system' &&
                       prev!.userId === msg.userId &&
                       msg.timestamp - prev!.timestamp < 3 * 60 * 1000;
+
+                    const reactionEntries = Object.entries(msg.reactions || {}).filter(
+                      ([, usersList]) => Array.isArray(usersList) && usersList.length > 0
+                    );
+                    const isPickingReaction = reactingToMsgId === msg.id;
 
                     return (
                       <div
                         key={msg.id}
-                        className={`flex flex-col ${isSelf ? 'items-end' : 'items-start'} ${
+                        className={`group/msg flex flex-col ${isSelf ? 'items-end' : 'items-start'} ${
                           grouped ? 'mt-0' : 'mt-2'
                         }`}
                       >
@@ -523,22 +583,133 @@ const Sidebar: React.FC<SidebarProps> = ({
                         )}
 
                         <div
-                          className={`max-w-[84%] px-3 py-2 text-[13px] leading-relaxed break-words ${
-                            isSelf
-                              ? 'rounded-2xl rounded-tr-md text-white ring-1 ring-white/15'
-                              : 'rounded-2xl rounded-tl-md bg-white/[0.06] ring-1 ring-white/[0.08] text-[#eef0f8]'
+                          className={`relative flex items-center gap-1 max-w-[92%] ${
+                            isSelf ? 'flex-row-reverse' : 'flex-row'
                           }`}
-                          style={
-                            isSelf
-                              ? {
-                                  background:
-                                    'color-mix(in srgb, var(--ambient-primary) 28%, rgba(255,255,255,0.08))',
-                                }
-                              : undefined
-                          }
                         >
-                          {msg.text}
+                          <div
+                            className={`px-3 py-2 text-[13px] leading-relaxed break-words min-w-0 ${
+                              isSelf
+                                ? 'rounded-2xl rounded-tr-md text-white ring-1 ring-white/15'
+                                : 'rounded-2xl rounded-tl-md bg-white/[0.06] ring-1 ring-white/[0.08] text-[#eef0f8]'
+                            }`}
+                            style={
+                              isSelf
+                                ? {
+                                    background:
+                                      'color-mix(in srgb, var(--ambient-primary) 28%, rgba(255,255,255,0.08))',
+                                  }
+                                : undefined
+                            }
+                          >
+                            {/* Quoted Reply Preview inside Bubble */}
+                            {msg.replyTo && (
+                              <div className="mb-1.5 px-2 py-1 rounded-xl bg-black/25 ring-1 ring-white/[0.08] text-[11px] leading-snug">
+                                <p className="font-medium text-white/75 truncate">
+                                  {msg.replyTo.username}
+                                </p>
+                                <p className="text-white/55 truncate">{msg.replyTo.text}</p>
+                              </div>
+                            )}
+                            <span>{msg.text}</span>
+                          </div>
+
+                          {/* Hover / Tap Quick Actions: Reply & React */}
+                          <div
+                            className={`flex items-center gap-0.5 shrink-0 transition-opacity ${
+                              isPickingReaction
+                                ? 'opacity-100'
+                                : 'opacity-60 sm:opacity-0 sm:group-hover/msg:opacity-100'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setReplyingTo(msg);
+                                setReactingToMsgId(null);
+                                chatInputRef.current?.focus();
+                              }}
+                              className="tactile-icon w-6 h-6 rounded-full flex items-center justify-center text-white/50 hover:text-white hover:bg-white/10 cursor-pointer"
+                              title="Reply"
+                              aria-label={`Reply to ${msg.username}`}
+                            >
+                              <Reply className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setReactingToMsgId((cur) => (cur === msg.id ? null : msg.id));
+                              }}
+                              className="tactile-icon w-6 h-6 rounded-full flex items-center justify-center text-white/50 hover:text-white hover:bg-white/10 cursor-pointer"
+                              title="React"
+                              aria-label="Add emoji reaction"
+                            >
+                              <SmilePlus className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+
+                          {/* Floating Per-Message Quick Reaction Bar */}
+                          {isPickingReaction && (
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className={`popover-enter absolute bottom-full mb-1.5 z-30 flex items-center gap-0.5 px-1.5 py-1 rounded-full glass-popover ${
+                                isSelf ? 'right-0' : 'left-0'
+                              }`}
+                            >
+                              {CHAT_QUICK_REACTIONS.map((emoji) => (
+                                <button
+                                  key={emoji}
+                                  type="button"
+                                  onClick={() => {
+                                    onReactChatMessage(msg.id, emoji);
+                                    setReactingToMsgId(null);
+                                  }}
+                                  className="w-7 h-7 rounded-full flex items-center justify-center text-sm hover:bg-white/14 transition-transform hover:scale-120 cursor-pointer"
+                                >
+                                  {emoji}
+                                </button>
+                              ))}
+                            </div>
+                          )}
                         </div>
+
+                        {/* Active Message Reactions Chips */}
+                        {reactionEntries.length > 0 && (
+                          <div
+                            className={`flex flex-wrap items-center gap-1 mt-1 px-1 ${
+                              isSelf ? 'justify-end' : 'justify-start'
+                            }`}
+                          >
+                            {reactionEntries.map(([emoji, userIds]) => {
+                              const reactedByMe = Boolean(identity && userIds.includes(identity.id));
+                              return (
+                                <button
+                                  key={emoji}
+                                  type="button"
+                                  onClick={() => onReactChatMessage(msg.id, emoji)}
+                                  className={`px-1.5 py-0.5 rounded-full text-[11px] flex items-center gap-1 font-mono-num transition-colors cursor-pointer ${
+                                    reactedByMe
+                                      ? 'text-white ring-1 ring-white/30'
+                                      : 'bg-white/[0.06] ring-1 ring-white/[0.08] text-white/75 hover:bg-white/[0.11]'
+                                  }`}
+                                  style={
+                                    reactedByMe
+                                      ? {
+                                          background:
+                                            'color-mix(in srgb, var(--ambient-primary) 34%, rgba(255,255,255,0.08))',
+                                        }
+                                      : undefined
+                                  }
+                                >
+                                  <span>{emoji}</span>
+                                  <span className="text-[10px]">{userIds.length}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -547,39 +718,92 @@ const Sidebar: React.FC<SidebarProps> = ({
               )}
             </div>
 
-            {/* Chat Composer Dock */}
-            <form
-              onSubmit={handleSubmitChat}
-              className="px-3.5 py-3 border-t border-white/[0.08] shrink-0"
-            >
-              <div className="glass-input rounded-full pl-3.5 pr-1.5 py-1 flex items-center gap-2">
-                <input
-                  type="text"
-                  value={chatDraft}
-                  onChange={(e) => setChatDraft(e.target.value)}
-                  maxLength={400}
-                  placeholder="Message the room…"
-                  aria-label="Message the room"
-                  className="flex-1 min-w-0 bg-transparent text-[13px] text-[#f5f6fa] placeholder:text-white/40 focus:outline-none py-1"
-                />
-                <button
-                  type="submit"
-                  disabled={!chatDraft.trim()}
-                  className="tactile-icon w-8 h-8 rounded-full flex items-center justify-center text-white disabled:opacity-30 cursor-pointer disabled:cursor-default shrink-0"
-                  style={
-                    chatDraft.trim()
-                      ? {
-                          background:
-                            'color-mix(in srgb, var(--ambient-primary) 55%, rgba(255,255,255,0.16))',
-                        }
-                      : undefined
-                  }
-                  aria-label="Send message"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </form>
+            {/* Chat Composer Dock (with Reply Preview + Emoji Picker) */}
+            <div className="relative px-3.5 py-2.5 border-t border-white/[0.08] shrink-0 flex flex-col gap-2">
+              {/* Emoji Picker Popover */}
+              {showEmojiPicker && (
+                <div className="popover-enter absolute bottom-full left-3.5 right-3.5 mb-2 rounded-2xl glass-popover p-2.5 z-40">
+                  <div className="grid grid-cols-6 gap-1">
+                    {CHAT_EMOJI_PICKER.map((emoji) => (
+                      <button
+                        key={emoji}
+                        type="button"
+                        onClick={() => handleInsertEmoji(emoji)}
+                        className="h-8 rounded-lg flex items-center justify-center text-base hover:bg-white/12 transition-colors cursor-pointer"
+                      >
+                        {emoji}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Active Reply Preview Banner */}
+              {replyingTo && (
+                <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-white/[0.05] ring-1 ring-white/[0.09] text-xs">
+                  <div className="min-w-0 flex-1">
+                    <span className="text-[10.5px] font-medium text-white/75">
+                      Replying to {replyingTo.username}
+                    </span>
+                    <p className="text-[11px] text-[var(--ink-tertiary)] truncate">
+                      {replyingTo.text}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setReplyingTo(null)}
+                    className="tactile-icon w-6 h-6 rounded-full flex items-center justify-center text-white/50 hover:text-white hover:bg-white/10 shrink-0 cursor-pointer"
+                    aria-label="Cancel reply"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
+              <form onSubmit={handleSubmitChat} className="w-full">
+                <div className="glass-input rounded-full pl-2 pr-1.5 py-1 flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowEmojiPicker((v) => !v)}
+                    className={`tactile-icon w-7 h-7 rounded-full flex items-center justify-center shrink-0 cursor-pointer ${
+                      showEmojiPicker
+                        ? 'bg-white/15 text-white'
+                        : 'text-white/55 hover:text-white hover:bg-white/10'
+                    }`}
+                    title="Insert emoji"
+                    aria-label="Insert emoji"
+                  >
+                    <Smile className="w-4 h-4" />
+                  </button>
+                  <input
+                    ref={chatInputRef}
+                    type="text"
+                    value={chatDraft}
+                    onChange={(e) => setChatDraft(e.target.value)}
+                    maxLength={400}
+                    placeholder={replyingTo ? `Reply to ${replyingTo.username}…` : 'Message the room…'}
+                    aria-label="Message the room"
+                    className="flex-1 min-w-0 bg-transparent text-[13px] text-[#f5f6fa] placeholder:text-white/40 focus:outline-none py-1"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!chatDraft.trim()}
+                    className="tactile-icon w-8 h-8 rounded-full flex items-center justify-center text-white disabled:opacity-30 cursor-pointer disabled:cursor-default shrink-0"
+                    style={
+                      chatDraft.trim()
+                        ? {
+                            background:
+                              'color-mix(in srgb, var(--ambient-primary) 55%, rgba(255,255,255,0.16))',
+                          }
+                        : undefined
+                    }
+                    aria-label="Send message"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
         ) : (
         /* Tab Content Area (Queue / Lyrics / People / Saved) */
@@ -641,7 +865,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                 </div>
               )}
 
-              {/* Up Next / Requests / Played Sub-Bar */}
+              {/* Up Next / (Host-Only Requests) / Played Sub-Bar */}
               <div className="flex items-center justify-between gap-1 px-1 pt-1">
                 <div className="flex items-center gap-1 flex-wrap">
                   <button
@@ -656,28 +880,30 @@ const Sidebar: React.FC<SidebarProps> = ({
                     Up Next <span className="font-mono-num opacity-70">{queue.length}</span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => onQueueViewChange('requests')}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
-                      queueView === 'requests'
-                        ? 'bg-white/12 text-white'
-                        : 'text-[var(--ink-tertiary)] hover:text-white/80'
-                    }`}
-                  >
-                    <span>Requests</span>
-                    {suggestions.length > 0 && (
-                      <span
-                        className="font-mono-num text-[10px] px-1.5 py-0.2 rounded-full text-white"
-                        style={{
-                          backgroundColor:
-                            'color-mix(in srgb, var(--ambient-primary) 42%, rgba(255,255,255,0.12))',
-                        }}
-                      >
-                        {suggestions.length}
-                      </span>
-                    )}
-                  </button>
+                  {!allowGuestControl && (
+                    <button
+                      type="button"
+                      onClick={() => onQueueViewChange('requests')}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
+                        queueView === 'requests'
+                          ? 'bg-white/12 text-white'
+                          : 'text-[var(--ink-tertiary)] hover:text-white/80'
+                      }`}
+                    >
+                      <span>Requests</span>
+                      {suggestions.length > 0 && (
+                        <span
+                          className="font-mono-num text-[10px] px-1.5 py-0.2 rounded-full text-white"
+                          style={{
+                            backgroundColor:
+                              'color-mix(in srgb, var(--ambient-primary) 42%, rgba(255,255,255,0.12))',
+                          }}
+                        >
+                          {suggestions.length}
+                        </span>
+                      )}
+                    </button>
+                  )}
 
                   <button
                     type="button"
@@ -1092,10 +1318,23 @@ const Sidebar: React.FC<SidebarProps> = ({
                         <button
                           type="button"
                           onClick={() => {
+                            if (window.confirm(`Transfer room host to ${u.username}?`)) {
+                              onTransferHost(u.socketId);
+                            }
+                          }}
+                          className="text-[11px] px-2 py-1 rounded-full bg-amber-400/16 hover:bg-amber-400/26 text-amber-200 ring-1 ring-amber-300/20 flex items-center gap-1 transition-colors cursor-pointer"
+                          title={`Make ${u.username} the room host`}
+                        >
+                          <Crown className="w-3 h-3" />
+                          <span>Host</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
                             onKickUser(u.socketId);
                             onToast(`Kicked ${u.username}`, 'warning');
                           }}
-                          className="glass-pill text-[11px] px-2.5 py-1 rounded-full text-white/80 hover:text-white cursor-pointer"
+                          className="glass-pill text-[11px] px-2 py-1 rounded-full text-white/80 hover:text-white cursor-pointer"
                         >
                           Kick
                         </button>
@@ -1105,7 +1344,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                             onBanUser(u.socketId);
                             onToast(`Banned ${u.username}`, 'error');
                           }}
-                          className="text-[11px] px-2.5 py-1 rounded-full bg-rose-500/18 hover:bg-rose-500/30 text-rose-200 transition-colors cursor-pointer"
+                          className="text-[11px] px-2 py-1 rounded-full bg-rose-500/18 hover:bg-rose-500/30 text-rose-200 transition-colors cursor-pointer"
                         >
                           Ban
                         </button>
