@@ -1,16 +1,21 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, Disc3, Link2, Loader2, Play, Plus, Search, X } from 'lucide-react';
+import { ArrowUpRight, Disc3, Link2, Loader2, Play, Plus, Search, Send, X } from 'lucide-react';
 import { BACKEND_URL } from '../../config';
 import type { Track } from '../../types/room';
 
 interface SearchBarProps {
   inputRef?: React.RefObject<HTMLInputElement | null>;
+  isHost?: boolean;
   canControl: boolean;
+  mode?: 'control' | 'suggest';
   placeholder?: string;
   compact?: boolean;
   onAddToQueue: (track: Track, playNext?: boolean) => void;
   onAddBulkToQueue: (tracks: Track[]) => void;
+  onSuggestTrack?: (track: Track) => void;
+  onSuggestPlaylist?: (title: string, tracks: Track[]) => void;
   onAfterImport?: () => void;
+  onAfterSuggest?: () => void;
   onToast: (msg: string, type?: 'success' | 'error' | 'info' | 'warning') => void;
 }
 
@@ -40,14 +45,28 @@ function getPlatformLabel(url: string): string {
 
 const SearchBar: React.FC<SearchBarProps> = ({
   inputRef,
+  isHost = false,
   canControl,
-  placeholder = 'Search songs or paste Spotify, YouTube, Apple link…',
+  mode,
+  placeholder,
   compact = false,
   onAddToQueue,
   onAddBulkToQueue,
+  onSuggestTrack,
+  onSuggestPlaylist,
   onAfterImport,
+  onAfterSuggest,
   onToast,
 }) => {
+  const effectiveMode: 'control' | 'suggest' = mode ?? (canControl ? 'control' : 'suggest');
+  const isSuggestMode = effectiveMode === 'suggest';
+  const showSuggestAction = !isHost && Boolean(onSuggestTrack);
+  const resolvedPlaceholder =
+    placeholder ??
+    (isSuggestMode
+      ? 'Suggest a song or paste a playlist link…'
+      : 'Search songs or paste Spotify, YouTube, Apple link…');
+
   const [query, setQuery] = useState('');
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [results, setResults] = useState<Track[]>([]);
@@ -130,8 +149,6 @@ const SearchBar: React.FC<SearchBarProps> = ({
 
   // Real-time debounced autocomplete suggestions (150ms) + instant live track results (420ms)
   useEffect(() => {
-    if (!canControl) return;
-
     if (!trimmedQuery || isUrlInput || trimmedQuery.length < 2) {
       suggestAbortRef.current?.abort();
       searchAbortRef.current?.abort();
@@ -181,10 +198,10 @@ const SearchBar: React.FC<SearchBarProps> = ({
       clearTimeout(suggestTimer);
       clearTimeout(searchTimer);
     };
-  }, [trimmedQuery, isUrlInput, canControl, runTrackSearch]);
+  }, [trimmedQuery, isUrlInput, runTrackSearch]);
 
-  const handleImportUrl = async (urlToImport: string) => {
-    if (!urlToImport || !canControl) return;
+  const handleImportUrl = async (urlToImport: string, forceSuggest = false) => {
+    if (!urlToImport) return;
     setIsImporting(true);
     setError('');
 
@@ -204,13 +221,31 @@ const SearchBar: React.FC<SearchBarProps> = ({
 
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || 'Could not import that link.');
+        setError(data.error || 'Could not resolve that link.');
         return;
       }
 
       const tracks: Track[] = data.tracks || [];
       if (tracks.length === 0) {
         setError('No tracks found at that link.');
+        return;
+      }
+
+      if (isSuggestMode || forceSuggest) {
+        if (tracks.length === 1) {
+          onSuggestTrack?.(tracks[0]);
+          onToast(`Suggested "${tracks[0].title}" for room vote`, 'success');
+        } else {
+          const playlistTitle = data.title || `${getPlatformLabel(urlToImport)} Playlist`;
+          onSuggestPlaylist?.(playlistTitle, tracks);
+          onToast(`Suggested "${playlistTitle}" (${tracks.length} tracks)`, 'success');
+        }
+        setQuery('');
+        setSuggestions([]);
+        setResults([]);
+        setIsOpen(false);
+        setActiveIndex(-1);
+        onAfterSuggest?.();
         return;
       }
 
@@ -228,16 +263,16 @@ const SearchBar: React.FC<SearchBarProps> = ({
         'success'
       );
     } catch {
-      setError('Network error — please try importing again.');
+      setError('Network error — please try again.');
     } finally {
       setIsImporting(false);
     }
   };
 
   const handleSubmit = () => {
-    if (!trimmedQuery || !canControl) return;
+    if (!trimmedQuery) return;
     if (isUrlInput) {
-      handleImportUrl(trimmedQuery);
+      handleImportUrl(trimmedQuery, false);
     } else {
       setIsOpen(true);
       runTrackSearch(trimmedQuery, true);
@@ -253,7 +288,24 @@ const SearchBar: React.FC<SearchBarProps> = ({
     inputRef?.current?.focus();
   };
 
+  const handleSuggestSingle = (track: Track) => {
+    onSuggestTrack?.(track);
+    onToast(`Suggested "${track.title}" for room vote`, 'success');
+    setResults([]);
+    setSuggestions([]);
+    setQuery('');
+    setError('');
+    setIsOpen(false);
+    setActiveIndex(-1);
+    onAfterSuggest?.();
+  };
+
   const handleSelectTrack = (track: Track, playNext = false) => {
+    if (isSuggestMode) {
+      handleSuggestSingle(track);
+      return;
+    }
+
     onAddToQueue(track, playNext);
     onToast(playNext ? `Queued next: "${track.title}"` : `Added "${track.title}"`, 'success');
     setResults([]);
@@ -327,8 +379,6 @@ const SearchBar: React.FC<SearchBarProps> = ({
       visibleTracks.length > 0 ||
       (isSearching && trimmedQuery.length >= 2));
 
-  if (!canControl) return null;
-
   return (
     <div ref={wrapperRef} className="relative w-full">
       <div
@@ -374,8 +424,8 @@ const SearchBar: React.FC<SearchBarProps> = ({
             }
           }}
           onKeyDown={handleKeyDown}
-          placeholder={placeholder}
-          aria-label="Search songs or paste music link"
+          placeholder={resolvedPlaceholder}
+          aria-label={isSuggestMode ? 'Suggest songs or paste playlist link' : 'Search songs or paste music link'}
           className="flex-1 min-w-0 bg-transparent text-[13px] text-[#f5f6fa] placeholder:text-white/42 focus:outline-none py-1"
         />
 
@@ -395,7 +445,15 @@ const SearchBar: React.FC<SearchBarProps> = ({
               disabled={isImporting}
               className="glass-cta px-3.5 py-1.5 rounded-full text-xs font-semibold cursor-pointer disabled:opacity-45"
             >
-              {isImporting ? 'Importing…' : isUrlInput ? 'Import' : 'Search'}
+              {isImporting
+                ? isSuggestMode
+                  ? 'Resolving…'
+                  : 'Importing…'
+                : isUrlInput
+                ? isSuggestMode
+                  ? 'Suggest'
+                  : 'Import'
+                : 'Search'}
             </button>
           </div>
         ) : (
@@ -428,39 +486,55 @@ const SearchBar: React.FC<SearchBarProps> = ({
         <div className="popover-enter absolute left-0 right-0 top-full mt-2.5 rounded-[22px] glass-popover z-[70] max-h-[440px] overflow-hidden flex flex-col">
           {/* Smart URL Paste Action */}
           {isUrlInput ? (
-            <button
-              type="button"
-              onClick={() => handleImportUrl(trimmedQuery)}
-              disabled={isImporting}
-              className="w-full flex items-center gap-3 px-4 py-3.5 hover:bg-white/[0.07] transition-colors text-left cursor-pointer disabled:opacity-60"
-            >
-              <span
-                className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ring-1 ring-white/15"
-                style={{
-                  background:
-                    'color-mix(in srgb, var(--ambient-primary) 26%, rgba(255,255,255,0.06))',
-                }}
+            <div className="w-full flex items-center gap-2 px-4 py-3.5 hover:bg-white/[0.05] transition-colors">
+              <button
+                type="button"
+                onClick={() => handleImportUrl(trimmedQuery, false)}
+                disabled={isImporting}
+                className="flex-1 min-w-0 flex items-center gap-3 text-left cursor-pointer disabled:opacity-60"
               >
-                {isImporting ? (
-                  <Loader2 className="w-4 h-4 text-white animate-spin" />
-                ) : (
-                  <Link2 className="w-4 h-4 text-white" />
-                )}
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="text-[13px] font-medium text-[#f5f6fa]">
-                  {isImporting
-                    ? `Importing ${getPlatformLabel(trimmedQuery)} link…`
-                    : `Import from ${getPlatformLabel(trimmedQuery)}`}
-                </p>
-                <p className="text-[11px] text-[var(--ink-secondary)] truncate mt-0.5">
-                  {trimmedQuery}
-                </p>
-              </div>
+                <span
+                  className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ring-1 ring-white/15"
+                  style={{
+                    background:
+                      'color-mix(in srgb, var(--ambient-primary) 26%, rgba(255,255,255,0.06))',
+                  }}
+                >
+                  {isImporting ? (
+                    <Loader2 className="w-4 h-4 text-white animate-spin" />
+                  ) : (
+                    <Link2 className="w-4 h-4 text-white" />
+                  )}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[13px] font-medium text-[#f5f6fa]">
+                    {isImporting
+                      ? `${isSuggestMode ? 'Resolving' : 'Importing'} ${getPlatformLabel(trimmedQuery)} link…`
+                      : `${isSuggestMode ? 'Suggest' : 'Import'} from ${getPlatformLabel(trimmedQuery)}`}
+                  </p>
+                  <p className="text-[11px] text-[var(--ink-secondary)] truncate mt-0.5">
+                    {trimmedQuery}
+                  </p>
+                </div>
+              </button>
+
+              {!isSuggestMode && showSuggestAction && (
+                <button
+                  type="button"
+                  onClick={() => handleImportUrl(trimmedQuery, true)}
+                  disabled={isImporting}
+                  className="glass-pill px-2.5 py-1.5 rounded-full text-[11px] font-medium text-white/85 hover:text-white flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-50"
+                  title="Suggest for room vote or host approval"
+                >
+                  <Send className="w-3 h-3" />
+                  <span>Suggest</span>
+                </button>
+              )}
+
               <span className="glass-pill px-2.5 py-1 rounded-full font-mono-num text-[10px] text-white/80 shrink-0">
                 Enter
               </span>
-            </button>
+            </div>
           ) : (
             <div className="overflow-y-auto thin-scroll">
               {/* Real-Time Autocomplete Query Suggestions */}
@@ -492,7 +566,7 @@ const SearchBar: React.FC<SearchBarProps> = ({
                 <div className="p-1.5">
                   <div className="flex items-center justify-between px-2.5 pt-1 pb-1.5">
                     <span className="text-[10.5px] font-medium text-[var(--ink-tertiary)]">
-                      Tracks
+                      {isSuggestMode ? 'Suggest a track' : 'Tracks'}
                     </span>
                     <button
                       type="button"
@@ -532,7 +606,11 @@ const SearchBar: React.FC<SearchBarProps> = ({
                               </div>
                             )}
                             <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                              <Play className="w-3.5 h-3.5 text-white fill-current ml-0.5" />
+                              {isSuggestMode ? (
+                                <Send className="w-3.5 h-3.5 text-white" />
+                              ) : (
+                                <Play className="w-3.5 h-3.5 text-white fill-current ml-0.5" />
+                              )}
                             </div>
                           </div>
                           <div className="min-w-0 flex-1">
@@ -551,23 +629,48 @@ const SearchBar: React.FC<SearchBarProps> = ({
                           </div>
                         </button>
 
-                        <button
-                          type="button"
-                          onClick={() => handleSelectTrack(res, true)}
-                          className="glass-pill px-2.5 py-1 rounded-full text-[11px] font-medium text-white/80 hover:text-white shrink-0 cursor-pointer"
-                          title="Play next"
-                        >
-                          Next
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleSelectTrack(res, false)}
-                          className="tactile-icon w-8 h-8 rounded-full bg-white/[0.1] hover:bg-white text-white hover:text-[#090a10] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-                          title="Add to queue"
-                          aria-label={`Add ${res.title} to queue`}
-                        >
-                          <Plus className="w-4 h-4" />
-                        </button>
+                        {isSuggestMode ? (
+                          <button
+                            type="button"
+                            onClick={() => handleSelectTrack(res, false)}
+                            className="glass-pill px-3 py-1.5 rounded-full text-[11px] font-medium text-white/90 hover:text-white flex items-center gap-1.5 shrink-0 cursor-pointer"
+                            title="Suggest for room vote or host approval"
+                          >
+                            <Send className="w-3 h-3" />
+                            <span>Suggest</span>
+                          </button>
+                        ) : (
+                          <>
+                            {showSuggestAction && (
+                              <button
+                                type="button"
+                                onClick={() => handleSuggestSingle(res)}
+                                className="tactile-icon w-7 h-7 rounded-full text-white/55 hover:text-white hover:bg-white/10 flex items-center justify-center shrink-0 cursor-pointer"
+                                title="Suggest for room vote"
+                                aria-label={`Suggest ${res.title}`}
+                              >
+                                <Send className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleSelectTrack(res, true)}
+                              className="glass-pill px-2.5 py-1 rounded-full text-[11px] font-medium text-white/80 hover:text-white shrink-0 cursor-pointer"
+                              title="Play next"
+                            >
+                              Next
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSelectTrack(res, false)}
+                              className="tactile-icon w-8 h-8 rounded-full bg-white/[0.1] hover:bg-white text-white hover:text-[#090a10] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                              title="Add to queue"
+                              aria-label={`Add ${res.title} to queue`}
+                            >
+                              <Plus className="w-4 h-4" />
+                            </button>
+                          </>
+                        )}
                       </div>
                     );
                   })}

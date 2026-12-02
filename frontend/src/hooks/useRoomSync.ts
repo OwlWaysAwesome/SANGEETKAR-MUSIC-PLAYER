@@ -4,7 +4,14 @@ import { socket, getServerTime, subscribeClockStats, runClockBurst, type ClockSt
 import { YouTubeAudioController } from '../lib/youtubePlayer';
 import { BackgroundAudioKeepalive } from '../lib/backgroundAudio';
 import type { ActiveIdentity } from '../context/AuthContext';
-import type { ClientRoomState, LoopMode, RoomUser, SyncStatePayload, Track } from '../types/room';
+import type {
+  ClientRoomState,
+  LoopMode,
+  RoomUser,
+  SyncStatePayload,
+  Track,
+  TrackSuggestion,
+} from '../types/room';
 
 const VOLUME_STORAGE_KEY = 'sangeetkar_volume';
 
@@ -45,6 +52,8 @@ export function useRoomSync({
   const [users, setUsers] = useState<RoomUser[]>([]);
   const [queue, setQueue] = useState<Track[]>([]);
   const [history, setHistory] = useState<Track[]>([]);
+  const [suggestions, setSuggestions] = useState<TrackSuggestion[]>([]);
+  const [voteThreshold, setVoteThreshold] = useState<number>(2);
   const [currentTrack, setCurrentTrack] = useState<Track | null>(null);
   const [videoId, setVideoId] = useState<string | null>(null);
   const [roomStatus, setRoomStatus] = useState<'playing' | 'paused'>('paused');
@@ -881,14 +890,17 @@ export function useRoomSync({
     };
 
     const handleRoomState = (room: ClientRoomState) => {
-      setUsers(room.users || []);
+      const userList = room.users || [];
+      setUsers(userList);
       setQueue(room.queue || []);
       setHistory(room.history || []);
+      setSuggestions(room.suggestions || []);
+      setVoteThreshold(room.voteThreshold || Math.max(2, Math.ceil(userList.length / 2)));
       setAllowGuestControl(room.allowGuestControl !== false);
       setLoopMode(room.loopMode || 'off');
       setIsShuffle(Boolean(room.isShuffle));
 
-      const me = (room.users || []).find((u) => u.id === identity.id || u.socketId === socket.id);
+      const me = userList.find((u) => u.id === identity.id || u.socketId === socket.id);
       if (me) setIsHost(Boolean(me.isHost));
 
       applySyncState(
@@ -908,6 +920,7 @@ export function useRoomSync({
     const handleUsersUpdated = (updatedUsers: RoomUser[]) => {
       const list = updatedUsers || [];
       setUsers(list);
+      setVoteThreshold(Math.max(2, Math.ceil(list.length / 2)));
       const me = list.find((u) => u.id === identity.id || u.socketId === socket.id);
       if (me) setIsHost(Boolean(me.isHost));
     };
@@ -936,6 +949,46 @@ export function useRoomSync({
       setHistory(newHistory || []);
     };
 
+    const handleSuggestionsUpdated = (data: {
+      suggestions: TrackSuggestion[];
+      voteThreshold?: number;
+    }) => {
+      setSuggestions(data?.suggestions || []);
+      if (typeof data?.voteThreshold === 'number' && data.voteThreshold >= 1) {
+        setVoteThreshold(data.voteThreshold);
+      }
+    };
+
+    const handleSuggestionCreated = (data: {
+      title: string;
+      kind: 'track' | 'playlist';
+      count: number;
+      username: string;
+    }) => {
+      const label =
+        data.kind === 'playlist'
+          ? `${data.username} suggested playlist "${data.title}" (${data.count} tracks)`
+          : `${data.username} suggested "${data.title}"`;
+      onToastRef.current(label, 'info', 3400);
+    };
+
+    const handleSuggestionApproved = (data: {
+      title: string;
+      kind: 'track' | 'playlist';
+      count: number;
+      by: 'host' | 'vote';
+    }) => {
+      const itemLabel =
+        data.kind === 'playlist'
+          ? `${data.count} tracks from "${data.title}"`
+          : `"${data.title}"`;
+      const msg =
+        data.by === 'vote'
+          ? `Voted into queue: ${itemLabel}`
+          : `Host approved ${itemLabel}`;
+      onToastRef.current(msg, 'success', 3200);
+    };
+
     const handleUserJoined = (data: { username: string; avatar?: string }) => {
       onToastRef.current(`${data.username} joined the room`, 'info', 2800, data.avatar);
     };
@@ -956,6 +1009,9 @@ export function useRoomSync({
     socket.on('sync:state', handleSyncState);
     socket.on('queue_updated', handleQueueUpdated);
     socket.on('history_updated', handleHistoryUpdated);
+    socket.on('suggestions_updated', handleSuggestionsUpdated);
+    socket.on('suggestion:created', handleSuggestionCreated);
+    socket.on('suggestion:approved', handleSuggestionApproved);
     socket.on('user:joined', handleUserJoined);
     socket.on('user:left', handleUserLeft);
     socket.on('force_disconnect', handleForceDisconnect);
@@ -973,6 +1029,9 @@ export function useRoomSync({
       socket.off('sync:state', handleSyncState);
       socket.off('queue_updated', handleQueueUpdated);
       socket.off('history_updated', handleHistoryUpdated);
+      socket.off('suggestions_updated', handleSuggestionsUpdated);
+      socket.off('suggestion:created', handleSuggestionCreated);
+      socket.off('suggestion:approved', handleSuggestionApproved);
       socket.off('user:joined', handleUserJoined);
       socket.off('user:left', handleUserLeft);
       socket.off('force_disconnect', handleForceDisconnect);
@@ -1194,6 +1253,45 @@ export function useRoomSync({
     [roomId]
   );
 
+  // --- Participant Suggestions & Voting ---
+  const suggestTrack = useCallback(
+    (item: Track) => {
+      socket.emit('suggestion:add', { roomId, kind: 'track', item });
+    },
+    [roomId]
+  );
+
+  const suggestPlaylist = useCallback(
+    (title: string, tracks: Track[]) => {
+      if (tracks.length === 0) return;
+      socket.emit('suggestion:add', { roomId, kind: 'playlist', title, tracks });
+    },
+    [roomId]
+  );
+
+  const voteSuggestion = useCallback(
+    (suggestionId: string) => {
+      socket.emit('suggestion:vote', { roomId, suggestionId });
+    },
+    [roomId]
+  );
+
+  const approveSuggestion = useCallback(
+    (suggestionId: string, playNextFlag = false) => {
+      if (!canControlRef.current) return;
+      keepaliveRef.current?.prime();
+      socket.emit('suggestion:approve', { roomId, suggestionId, playNext: playNextFlag });
+    },
+    [roomId]
+  );
+
+  const rejectSuggestion = useCallback(
+    (suggestionId: string) => {
+      socket.emit('suggestion:reject', { roomId, suggestionId });
+    },
+    [roomId]
+  );
+
   // Sync OS lock-screen / MediaSession metadata & hardware keys (play/pause/prev/next/seekto)
   useEffect(() => {
     if (currentTrack) {
@@ -1241,6 +1339,8 @@ export function useRoomSync({
     users,
     queue,
     history,
+    suggestions,
+    voteThreshold,
     currentTrack,
     videoId,
     roomStatus,
@@ -1279,5 +1379,10 @@ export function useRoomSync({
     leaveRoom,
     deleteRoom,
     updateRoomProfile,
+    suggestTrack,
+    suggestPlaylist,
+    voteSuggestion,
+    approveSuggestion,
+    rejectSuggestion,
   };
 }

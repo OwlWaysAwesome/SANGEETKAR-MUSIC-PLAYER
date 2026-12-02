@@ -1,5 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Check,
+  ChevronDown,
+  ChevronUp,
   Crown,
   Disc3,
   GripVertical,
@@ -10,6 +13,7 @@ import {
   Pause,
   Play,
   Plus,
+  Send,
   Sparkles,
   Trash2,
   Users,
@@ -36,14 +40,17 @@ import { BACKEND_URL } from '../../config';
 import LyricsPanel from '../LyricsPanel';
 import SearchBar from './SearchBar';
 import type { ActiveIdentity } from '../../context/AuthContext';
-import type { RoomUser, SavedPlaylist, Track } from '../../types/room';
+import type { RoomUser, SavedPlaylist, Track, TrackSuggestion } from '../../types/room';
 
 export type SidebarTab = 'queue' | 'lyrics' | 'people' | 'library';
+export type QueueSubView = 'upnext' | 'requests' | 'history';
 
 interface SidebarProps {
   isOpen: boolean;
   activeTab: SidebarTab;
   onTabChange: (tab: SidebarTab) => void;
+  queueView: QueueSubView;
+  onQueueViewChange: (view: QueueSubView) => void;
   onClose: () => void;
   mobileSearchInputRef: React.RefObject<HTMLInputElement | null>;
   isHost: boolean;
@@ -57,11 +64,18 @@ interface SidebarProps {
   showStageLyrics: boolean;
   queue: Track[];
   history: Track[];
+  suggestions: TrackSuggestion[];
+  voteThreshold: number;
   users: RoomUser[];
   onTogglePlay: () => void;
   onPlayTrack: (track: Track) => void;
   onAddToQueue: (track: Track, playNext?: boolean) => void;
   onAddBulkToQueue: (tracks: Track[]) => void;
+  onSuggestTrack: (track: Track) => void;
+  onSuggestPlaylist: (title: string, tracks: Track[]) => void;
+  onVoteSuggestion: (suggestionId: string) => void;
+  onApproveSuggestion: (suggestionId: string, playNext?: boolean) => void;
+  onRejectSuggestion: (suggestionId: string) => void;
   onReorderQueue: (newQueue: Track[]) => void;
   onRemoveFromQueue: (index: number) => void;
   onClearQueue: () => void;
@@ -71,6 +85,7 @@ interface SidebarProps {
   onCopyInvite: () => void;
   onSeek: (sec: number) => void;
   onToggleStageLyrics: () => void;
+  onFocusSearch: () => void;
   onToast: (msg: string, type?: 'success' | 'error' | 'info' | 'warning') => void;
 }
 
@@ -175,6 +190,8 @@ const Sidebar: React.FC<SidebarProps> = ({
   isOpen,
   activeTab,
   onTabChange,
+  queueView,
+  onQueueViewChange,
   onClose,
   mobileSearchInputRef,
   isHost,
@@ -188,11 +205,18 @@ const Sidebar: React.FC<SidebarProps> = ({
   showStageLyrics,
   queue,
   history,
+  suggestions,
+  voteThreshold,
   users,
   onTogglePlay,
   onPlayTrack,
   onAddToQueue,
   onAddBulkToQueue,
+  onSuggestTrack,
+  onSuggestPlaylist,
+  onVoteSuggestion,
+  onApproveSuggestion,
+  onRejectSuggestion,
   onReorderQueue,
   onRemoveFromQueue,
   onClearQueue,
@@ -202,11 +226,12 @@ const Sidebar: React.FC<SidebarProps> = ({
   onCopyInvite,
   onSeek,
   onToggleStageLyrics,
+  onFocusSearch,
   onToast,
 }) => {
-  const [queueView, setQueueView] = useState<'upnext' | 'history'>('upnext');
   const [playlists, setPlaylists] = useState<SavedPlaylist[]>([]);
   const [expandedPlaylistId, setExpandedPlaylistId] = useState<string | null>(null);
+  const [expandedSuggestionId, setExpandedSuggestionId] = useState<string | null>(null);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -318,21 +343,34 @@ const Sidebar: React.FC<SidebarProps> = ({
             </button>
           </div>
 
-          {/* Mobile Embedded Search Bar */}
-          {canControl && (
-            <div className="px-4 pt-3 pb-1">
-              <SearchBar
-                inputRef={mobileSearchInputRef}
-                canControl={canControl}
-                compact
-                placeholder="Search songs or paste link…"
-                onAddToQueue={onAddToQueue}
-                onAddBulkToQueue={onAddBulkToQueue}
-                onAfterImport={() => onTabChange('queue')}
-                onToast={onToast}
-              />
-            </div>
-          )}
+          {/* Mobile Embedded Search / Suggest Bar */}
+          <div className="px-4 pt-3 pb-1">
+            <SearchBar
+              inputRef={mobileSearchInputRef}
+              isHost={isHost}
+              canControl={canControl}
+              mode={canControl ? 'control' : 'suggest'}
+              compact
+              placeholder={
+                canControl
+                  ? 'Search songs or paste link…'
+                  : 'Suggest a song or playlist link…'
+              }
+              onAddToQueue={onAddToQueue}
+              onAddBulkToQueue={onAddBulkToQueue}
+              onSuggestTrack={onSuggestTrack}
+              onSuggestPlaylist={onSuggestPlaylist}
+              onAfterImport={() => {
+                onTabChange('queue');
+                onQueueViewChange('upnext');
+              }}
+              onAfterSuggest={() => {
+                onTabChange('queue');
+                onQueueViewChange('requests');
+              }}
+              onToast={onToast}
+            />
+          </div>
         </div>
 
         {/* Sliding Liquid-Glass Segmented Tab Bar */}
@@ -350,6 +388,7 @@ const Sidebar: React.FC<SidebarProps> = ({
             {TABS.map((tab) => {
               const Icon = tab.icon;
               const active = activeTab === tab.id;
+              const hasPendingRequests = tab.id === 'queue' && suggestions.length > 0;
               return (
                 <button
                   key={tab.id}
@@ -361,6 +400,14 @@ const Sidebar: React.FC<SidebarProps> = ({
                 >
                   <Icon className="w-3.5 h-3.5 shrink-0" />
                   <span>{tab.label}</span>
+                  {hasPendingRequests && (
+                    <span
+                      className="w-1.5 h-1.5 rounded-full shrink-0"
+                      style={{
+                        backgroundColor: 'color-mix(in srgb, var(--ambient-primary) 85%, #ffffff)',
+                      }}
+                    />
+                  )}
                 </button>
               );
             })}
@@ -369,7 +416,7 @@ const Sidebar: React.FC<SidebarProps> = ({
 
         {/* Tab Content Area */}
         <div className="flex-1 min-h-0 overflow-y-auto thin-scroll">
-          {/* ======================== QUEUE & HISTORY ======================== */}
+          {/* ======================== QUEUE, REQUESTS & HISTORY ======================== */}
           {activeTab === 'queue' && (
             <div className="px-3 pb-4 flex flex-col gap-2">
               {currentTrack && (
@@ -425,49 +472,71 @@ const Sidebar: React.FC<SidebarProps> = ({
                 </div>
               )}
 
-              {/* Up Next / History Sub-Bar */}
-              {(queue.length > 0 || history.length > 0) && (
-                <div className="flex items-center justify-between px-1 pt-1">
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setQueueView('upnext')}
-                      className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
-                        queueView === 'upnext'
-                          ? 'bg-white/12 text-white'
-                          : 'text-[var(--ink-tertiary)] hover:text-white/80'
-                      }`}
-                    >
-                      Up Next <span className="font-mono-num opacity-70">{queue.length}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setQueueView('history')}
-                      className={`px-2.5 py-1 rounded-full text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer ${
-                        queueView === 'history'
-                          ? 'bg-white/12 text-white'
-                          : 'text-[var(--ink-tertiary)] hover:text-white/80'
-                      }`}
-                    >
-                      <History className="w-3 h-3" />
-                      <span>Played</span>
-                      {history.length > 0 && (
-                        <span className="font-mono-num opacity-70">{history.length}</span>
-                      )}
-                    </button>
-                  </div>
+              {/* Up Next / Requests / Played Sub-Bar */}
+              <div className="flex items-center justify-between gap-1 px-1 pt-1">
+                <div className="flex items-center gap-1 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => onQueueViewChange('upnext')}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
+                      queueView === 'upnext'
+                        ? 'bg-white/12 text-white'
+                        : 'text-[var(--ink-tertiary)] hover:text-white/80'
+                    }`}
+                  >
+                    Up Next <span className="font-mono-num opacity-70">{queue.length}</span>
+                  </button>
 
-                  {queueView === 'upnext' && queue.length > 0 && canControl && (
-                    <button
-                      type="button"
-                      onClick={onClearQueue}
-                      className="text-[11px] font-medium text-[var(--ink-tertiary)] hover:text-rose-300 transition-colors cursor-pointer px-2 py-1"
-                    >
-                      Clear
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => onQueueViewChange('requests')}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      queueView === 'requests'
+                        ? 'bg-white/12 text-white'
+                        : 'text-[var(--ink-tertiary)] hover:text-white/80'
+                    }`}
+                  >
+                    <span>Requests</span>
+                    {suggestions.length > 0 && (
+                      <span
+                        className="font-mono-num text-[10px] px-1.5 py-0.2 rounded-full text-white"
+                        style={{
+                          backgroundColor:
+                            'color-mix(in srgb, var(--ambient-primary) 42%, rgba(255,255,255,0.12))',
+                        }}
+                      >
+                        {suggestions.length}
+                      </span>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onQueueViewChange('history')}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer ${
+                      queueView === 'history'
+                        ? 'bg-white/12 text-white'
+                        : 'text-[var(--ink-tertiary)] hover:text-white/80'
+                    }`}
+                  >
+                    <History className="w-3 h-3" />
+                    <span>Played</span>
+                    {history.length > 0 && (
+                      <span className="font-mono-num opacity-70">{history.length}</span>
+                    )}
+                  </button>
                 </div>
-              )}
+
+                {queueView === 'upnext' && queue.length > 0 && canControl && (
+                  <button
+                    type="button"
+                    onClick={onClearQueue}
+                    className="text-[11px] font-medium text-[var(--ink-tertiary)] hover:text-rose-300 transition-colors cursor-pointer px-2 py-1 shrink-0"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
 
               {queueView === 'upnext' ? (
                 queue.length === 0 ? (
@@ -479,7 +548,9 @@ const Sidebar: React.FC<SidebarProps> = ({
                       {currentTrack ? 'No upcoming tracks' : 'Queue is empty'}
                     </p>
                     <p className="text-xs text-[var(--ink-tertiary)] max-w-[230px] leading-relaxed">
-                      Search above or paste a Spotify, YouTube, or Apple Music link to line up the next track.
+                      {canControl
+                        ? 'Search above or paste a Spotify, YouTube, or Apple Music link to line up the next track.'
+                        : 'Suggest a song or playlist above — votes or the host will add it to the queue.'}
                     </p>
                   </div>
                 ) : (
@@ -506,6 +577,228 @@ const Sidebar: React.FC<SidebarProps> = ({
                     </SortableContext>
                   </DndContext>
                 )
+              ) : queueView === 'requests' ? (
+                <div className="flex flex-col gap-2">
+                  {/* Voting Rule Micro-Banner */}
+                  <div className="px-2.5 py-1.5 rounded-xl bg-white/[0.035] ring-1 ring-white/[0.06] flex items-center justify-between gap-2 text-[11px] text-[var(--ink-tertiary)]">
+                    <span>
+                      <span className="font-mono-num text-white/80">{voteThreshold}</span> votes
+                      auto-queue · Host can approve anytime
+                    </span>
+                  </div>
+
+                  {suggestions.length === 0 ? (
+                    <div className="py-11 px-5 text-center flex flex-col items-center gap-2.5">
+                      <div className="w-11 h-11 rounded-2xl glass-pill flex items-center justify-center text-white/45">
+                        <Send className="w-4 h-4" strokeWidth={1.7} />
+                      </div>
+                      <p className="text-sm font-medium text-[var(--ink-secondary)]">
+                        No requests yet
+                      </p>
+                      <p className="text-xs text-[var(--ink-tertiary)] max-w-[240px] leading-relaxed">
+                        Participants can search any track or paste a YouTube, Spotify, or Apple
+                        Music playlist to put it up for room vote.
+                      </p>
+                      {!isHost && (
+                        <button
+                          type="button"
+                          onClick={onFocusSearch}
+                          className="glass-pill mt-1 px-4 py-2 rounded-full text-xs font-medium text-white/90 hover:text-white flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          <span>Suggest a song or playlist</span>
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-2">
+                      {suggestions.map((s) => {
+                        const hasVoted = Boolean(identity && s.votes.includes(identity.id));
+                        const isSuggester = Boolean(identity && identity.id === s.suggestedBy.userId);
+                        const isExpanded = expandedSuggestionId === s.id;
+
+                        return (
+                          <div
+                            key={s.id}
+                            className="rounded-2xl bg-white/[0.045] ring-1 ring-white/[0.08] p-2.5 flex flex-col gap-2 transition-colors hover:bg-white/[0.06]"
+                          >
+                            {/* Main Row: Art + Meta + Live Vote Pill */}
+                            <div className="flex items-center gap-2.5">
+                              <div className="relative w-10 h-10 rounded-xl overflow-hidden bg-white/[0.06] ring-1 ring-white/10 shrink-0">
+                                {s.thumbnail ? (
+                                  <img
+                                    src={s.thumbnail}
+                                    alt={s.title}
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  <div className="w-full h-full flex items-center justify-center">
+                                    <Disc3 className="w-4 h-4 text-white/30" />
+                                  </div>
+                                )}
+                                {s.kind === 'playlist' && (
+                                  <div className="absolute bottom-0.5 right-0.5 w-4 h-4 rounded-md bg-black/75 flex items-center justify-center ring-1 ring-white/20">
+                                    <ListMusic className="w-2.5 h-2.5 text-white" />
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="flex-1 min-w-0">
+                                <p className="text-[13px] font-medium text-[#f5f6fa] truncate leading-snug">
+                                  {s.title}
+                                </p>
+                                <p className="text-[11px] text-[var(--ink-secondary)] truncate mt-0.5">
+                                  {s.kind === 'playlist'
+                                    ? `${s.tracks.length} tracks · Playlist`
+                                    : s.subtitle}
+                                </p>
+                              </div>
+
+                              {/* Upvote Toggle Pill */}
+                              <button
+                                type="button"
+                                onClick={() => onVoteSuggestion(s.id)}
+                                aria-pressed={hasVoted}
+                                title={hasVoted ? 'Remove your vote' : 'Vote to approve into queue'}
+                                className={`tactile-icon px-2.5 py-1.5 rounded-full flex items-center gap-1 font-mono-num text-[11px] font-medium shrink-0 cursor-pointer transition-colors ${
+                                  hasVoted
+                                    ? 'text-white ring-1 ring-white/25'
+                                    : 'glass-pill text-white/75 hover:text-white'
+                                }`}
+                                style={
+                                  hasVoted
+                                    ? {
+                                        background:
+                                          'color-mix(in srgb, var(--ambient-primary) 34%, rgba(255,255,255,0.08))',
+                                      }
+                                    : undefined
+                                }
+                              >
+                                <ChevronUp className="w-3.5 h-3.5" />
+                                <span>
+                                  {s.votes.length}/{voteThreshold}
+                                </span>
+                              </button>
+                            </div>
+
+                            {/* Footer Row: Suggester + Host Direct Approve / Withdraw */}
+                            <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/[0.06]">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                {s.suggestedBy.avatar ? (
+                                  <img
+                                    src={s.suggestedBy.avatar}
+                                    alt={s.suggestedBy.username}
+                                    className="w-4 h-4 rounded-full object-cover shrink-0 ring-1 ring-white/15"
+                                  />
+                                ) : (
+                                  <span
+                                    className="w-4 h-4 rounded-full flex items-center justify-center text-[8px] font-semibold text-white shrink-0"
+                                    style={{
+                                      backgroundColor: s.suggestedBy.avatarColor || '#6c7cf0',
+                                    }}
+                                  >
+                                    {(s.suggestedBy.username || 'G').slice(0, 1).toUpperCase()}
+                                  </span>
+                                )}
+                                <span className="text-[11px] text-[var(--ink-tertiary)] truncate">
+                                  {s.suggestedBy.username}
+                                </span>
+                                {s.kind === 'playlist' && s.tracks.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setExpandedSuggestionId(isExpanded ? null : s.id)
+                                    }
+                                    className="text-[10.5px] text-white/60 hover:text-white flex items-center gap-0.5 ml-1 shrink-0 cursor-pointer"
+                                  >
+                                    <span>{isExpanded ? 'Hide' : 'Tracks'}</span>
+                                    <ChevronDown
+                                      className={`w-3 h-3 transition-transform ${
+                                        isExpanded ? 'rotate-180' : ''
+                                      }`}
+                                    />
+                                  </button>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-1 shrink-0">
+                                {canControl ? (
+                                  <>
+                                    {s.kind === 'track' && (
+                                      <button
+                                        type="button"
+                                        onClick={() => onApproveSuggestion(s.id, true)}
+                                        className="glass-pill px-2 py-1 rounded-full text-[10.5px] font-medium text-white/80 hover:text-white cursor-pointer"
+                                        title="Approve and play next"
+                                      >
+                                        Next
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => onApproveSuggestion(s.id, false)}
+                                      className="px-2.5 py-1 rounded-full text-[10.5px] font-semibold bg-emerald-400/20 hover:bg-emerald-400/30 text-emerald-200 ring-1 ring-emerald-300/25 flex items-center gap-1 transition-colors cursor-pointer"
+                                      title="Approve directly into queue"
+                                    >
+                                      <Check className="w-3 h-3" />
+                                      <span>Approve</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => onRejectSuggestion(s.id)}
+                                      className="tactile-icon w-6 h-6 rounded-full flex items-center justify-center text-white/45 hover:text-rose-300 hover:bg-rose-500/15 cursor-pointer"
+                                      title="Dismiss suggestion"
+                                      aria-label={`Dismiss ${s.title}`}
+                                    >
+                                      <X className="w-3.5 h-3.5" />
+                                    </button>
+                                  </>
+                                ) : isSuggester ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => onRejectSuggestion(s.id)}
+                                    className="text-[10.5px] font-medium text-[var(--ink-tertiary)] hover:text-rose-300 px-2 py-0.5 rounded-full hover:bg-rose-500/12 transition-colors cursor-pointer"
+                                  >
+                                    Withdraw
+                                  </button>
+                                ) : null}
+                              </div>
+                            </div>
+
+                            {/* Expandable Playlist Track Preview */}
+                            {isExpanded && s.kind === 'playlist' && (
+                              <div className="border-t border-white/[0.06] pt-2 max-h-40 overflow-y-auto thin-scroll flex flex-col gap-1">
+                                {s.tracks.slice(0, 25).map((track, idx) => (
+                                  <div
+                                    key={`${track.id || track.videoId || track.title}-${idx}`}
+                                    className="flex items-center gap-2 px-1.5 py-1 rounded-lg bg-black/20"
+                                  >
+                                    <span className="font-mono-num text-[10px] text-[var(--ink-tertiary)] w-4 text-right shrink-0">
+                                      {idx + 1}
+                                    </span>
+                                    <div className="min-w-0 flex-1">
+                                      <p className="text-[11.5px] text-white/90 truncate">
+                                        {track.title}
+                                      </p>
+                                      <p className="text-[10px] text-[var(--ink-secondary)] truncate">
+                                        {track.author}
+                                      </p>
+                                    </div>
+                                  </div>
+                                ))}
+                                {s.tracks.length > 25 && (
+                                  <p className="text-[10px] text-center text-[var(--ink-tertiary)] py-1">
+                                    +{s.tracks.length - 25} more tracks
+                                  </p>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               ) : history.length === 0 ? (
                 <div className="py-14 px-5 text-center flex flex-col items-center gap-2">
                   <History className="w-6 h-6 text-white/25" strokeWidth={1.6} />
@@ -535,7 +828,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                         <p className="text-[13px] font-medium text-[#f5f6fa] truncate">{item.title}</p>
                         <p className="text-[11px] text-[var(--ink-secondary)] truncate">{item.author}</p>
                       </div>
-                      {canControl && (
+                      {canControl ? (
                         <button
                           type="button"
                           onClick={() => {
@@ -546,6 +839,19 @@ const Sidebar: React.FC<SidebarProps> = ({
                           title="Add back to queue"
                         >
                           <Plus className="w-4 h-4" />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSuggestTrack(item);
+                            onQueueViewChange('requests');
+                            onToast(`Suggested "${item.title}" for room vote`, 'success');
+                          }}
+                          className="tactile-icon p-1.5 rounded-full text-white/50 hover:text-white hover:bg-white/10 cursor-pointer"
+                          title="Suggest again"
+                        >
+                          <Send className="w-3.5 h-3.5" />
                         </button>
                       )}
                     </div>
@@ -561,6 +867,7 @@ const Sidebar: React.FC<SidebarProps> = ({
               <LyricsPanel
                 currentTrack={currentTrack}
                 progress={progress}
+                duration={duration}
                 variant="panel"
                 canControl={canControl}
                 onSeek={onSeek}
@@ -716,18 +1023,33 @@ const Sidebar: React.FC<SidebarProps> = ({
                               </p>
                             </div>
                           </button>
-                          {canControl && (
+                          {canControl ? (
                             <button
                               type="button"
                               onClick={() => {
                                 onAddBulkToQueue(tracks);
                                 onTabChange('queue');
+                                onQueueViewChange('upnext');
                                 onToast(`Queued ${tracks.length} tracks from ${pl.name}`, 'success');
                               }}
                               className="glass-pill w-8 h-8 rounded-full flex items-center justify-center text-white/85 cursor-pointer"
                               title="Add all to queue"
                             >
                               <Plus className="w-3.5 h-3.5" />
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onSuggestPlaylist(pl.name, tracks);
+                                onTabChange('queue');
+                                onQueueViewChange('requests');
+                                onToast(`Suggested "${pl.name}" (${tracks.length} tracks)`, 'success');
+                              }}
+                              className="glass-pill w-8 h-8 rounded-full flex items-center justify-center text-white/85 cursor-pointer"
+                              title="Suggest playlist for room vote"
+                            >
+                              <Send className="w-3.5 h-3.5" />
                             </button>
                           )}
                           <button
@@ -756,7 +1078,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                                     {track.author}
                                   </p>
                                 </div>
-                                {canControl && (
+                                {canControl ? (
                                   <button
                                     type="button"
                                     onClick={() => {
@@ -764,8 +1086,23 @@ const Sidebar: React.FC<SidebarProps> = ({
                                       onToast(`Added "${track.title}"`, 'success');
                                     }}
                                     className="tactile-icon p-1 rounded-full text-white/50 hover:text-white hover:bg-white/10 cursor-pointer"
+                                    title="Add to queue"
                                   >
                                     <Plus className="w-3.5 h-3.5" />
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      onSuggestTrack(track);
+                                      onTabChange('queue');
+                                      onQueueViewChange('requests');
+                                      onToast(`Suggested "${track.title}" for room vote`, 'success');
+                                    }}
+                                    className="tactile-icon p-1 rounded-full text-white/50 hover:text-white hover:bg-white/10 cursor-pointer"
+                                    title="Suggest track"
+                                  >
+                                    <Send className="w-3.5 h-3.5" />
                                   </button>
                                 )}
                               </div>

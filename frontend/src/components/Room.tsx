@@ -8,7 +8,7 @@ import { useRoomSync } from '../hooks/useRoomSync';
 import TopBar from './room/TopBar';
 import PlayerStage from './room/PlayerStage';
 import PlaybackBar from './room/PlaybackBar';
-import Sidebar, { type SidebarTab } from './room/Sidebar';
+import Sidebar, { type QueueSubView, type SidebarTab } from './room/Sidebar';
 import GuestNameModal from './GuestNameModal';
 
 const RECENT_ROOMS_KEY = 'sangeetkar_recent_rooms';
@@ -85,6 +85,7 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
     typeof window !== 'undefined' ? window.innerWidth >= 768 : true
   );
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('queue');
+  const [queueView, setQueueView] = useState<QueueSubView>('upnext');
   const [showLyrics, setShowLyrics] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [failedThumbVideoId, setFailedThumbVideoId] = useState<string | null>(null);
@@ -288,6 +289,7 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
         canControl={sync.canControl}
         allowGuestControl={sync.allowGuestControl}
         queueCount={sync.queue.length}
+        suggestionCount={sync.suggestions.length}
         isSidebarOpen={isSidebarOpen}
         isBuffering={sync.isBuffering}
         clockStats={sync.clockStats}
@@ -306,7 +308,17 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
         onLeaveOrDelete={handleLeaveOrDelete}
         onAddToQueue={sync.addToQueue}
         onAddBulkToQueue={sync.addBulkToQueue}
-        onAfterSearchAction={() => setSidebarTab('queue')}
+        onSuggestTrack={sync.suggestTrack}
+        onSuggestPlaylist={sync.suggestPlaylist}
+        onAfterSearchAction={() => {
+          setSidebarTab('queue');
+          setQueueView('upnext');
+        }}
+        onAfterSuggestAction={() => {
+          setIsSidebarOpen(true);
+          setSidebarTab('queue');
+          setQueueView('requests');
+        }}
         onToast={showToast}
       />
 
@@ -333,6 +345,7 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
             canControl={sync.canControl}
             showLyrics={showLyrics}
             progress={sync.progress}
+            duration={sync.duration}
             users={sync.users}
             reactions={reactions}
             reactionOpen={reactionOpen}
@@ -353,6 +366,8 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
           isOpen={isSidebarOpen}
           activeTab={sidebarTab}
           onTabChange={setSidebarTab}
+          queueView={queueView}
+          onQueueViewChange={setQueueView}
           onClose={() => setIsSidebarOpen(false)}
           mobileSearchInputRef={mobileSearchInputRef}
           isHost={sync.isHost}
@@ -366,11 +381,18 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
           showStageLyrics={showLyrics}
           queue={sync.queue}
           history={sync.history}
+          suggestions={sync.suggestions}
+          voteThreshold={sync.voteThreshold}
           users={sync.users}
           onTogglePlay={sync.togglePlay}
           onPlayTrack={sync.playTrack}
           onAddToQueue={sync.addToQueue}
           onAddBulkToQueue={sync.addBulkToQueue}
+          onSuggestTrack={sync.suggestTrack}
+          onSuggestPlaylist={sync.suggestPlaylist}
+          onVoteSuggestion={sync.voteSuggestion}
+          onApproveSuggestion={sync.approveSuggestion}
+          onRejectSuggestion={sync.rejectSuggestion}
           onReorderQueue={sync.reorderQueue}
           onRemoveFromQueue={sync.removeFromQueue}
           onClearQueue={sync.clearQueue}
@@ -380,6 +402,7 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
           onCopyInvite={handleCopyInvite}
           onSeek={sync.seekTo}
           onToggleStageLyrics={() => setShowLyrics((v) => !v)}
+          onFocusSearch={focusSearch}
           onToast={showToast}
         />
       </div>
@@ -402,6 +425,7 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
         showLyrics={showLyrics}
         isSidebarOpen={isSidebarOpen}
         queueCount={sync.queue.length}
+        suggestionCount={sync.suggestions.length}
         listenerCount={sync.users.length}
         clockStats={sync.clockStats}
         canGoPrevious={sync.history.length > 0}

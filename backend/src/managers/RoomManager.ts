@@ -47,6 +47,7 @@ export class RoomManager {
       playbackVersion: 1,
       queue: [],
       history: [],
+      suggestions: [],
       allowGuestControl: true,
       bannedUsers: [],
       loopMode: 'off',
@@ -234,6 +235,10 @@ export class RoomManager {
     };
   }
 
+  getVoteThreshold(room: Room): number {
+    return Math.max(2, Math.ceil(room.users.length / 2));
+  }
+
   toClientState(room: Room, now = Date.now()): ClientRoomState {
     return {
       id: room.id,
@@ -247,6 +252,8 @@ export class RoomManager {
       playbackVersion: room.playbackVersion,
       queue: room.queue,
       history: room.history,
+      suggestions: room.suggestions,
+      voteThreshold: this.getVoteThreshold(room),
       allowGuestControl: room.allowGuestControl,
       loopMode: room.loopMode,
       isShuffle: room.isShuffle,

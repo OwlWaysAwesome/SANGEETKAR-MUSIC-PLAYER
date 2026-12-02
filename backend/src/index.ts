@@ -8,7 +8,7 @@ import axios from 'axios';
 import jwt from 'jsonwebtoken';
 import { prisma } from './lib/prisma';
 import { RoomManager } from './managers/RoomManager';
-import { QueueItem, Room } from './models';
+import { QueueItem, Room, TrackSuggestion } from './models';
 import { getFastInnertube, parseAnyUrl, resolveTrackJIT, searchYouTubeTracks } from './utils/importer';
 import {
   handleStreamRequest,
@@ -57,9 +57,10 @@ const roomManager = new RoomManager();
 const socketRoomMap = new Map<string, string>();
 const roomAutoAdvanceTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
-// Bounded caches to keep search & realtime autocomplete ultra-fast on free tier
+// Bounded caches to keep search, autocomplete, and synced lyrics ultra-fast on free tier
 const searchCache = new Map<string, { results: any[]; expiresAt: number }>();
 const suggestCache = new Map<string, { suggestions: string[]; expiresAt: number }>();
+const lyricsCache = new Map<string, { payload: any; expiresAt: number }>();
 
 function clearAutoAdvance(roomId: string) {
   const existing = roomAutoAdvanceTimers.get(roomId);
@@ -417,44 +418,225 @@ app.delete('/api/playlists/:id', async (req, res) => {
   }
 });
 
-// --- Lyrics Proxy Route (with smart fallback when YouTube uploader != artist) ---
+// --- Smart Lyrics Proxy Route (YouTube title parsing + duration scoring + 15m cache) ---
+const GENERIC_UPLOADER_RE =
+  /(t-series|sony\s*music|zeemusic|vevo|topic|records|official|music\s*india|tips\s*official|yrf|saregama|colors|lyrical|audio|channel|worldwide)/i;
+
+function sanitizeLyricsTitle(raw: string): string {
+  return raw
+    .replace(/\s*\([^)]*(official|video|audio|lyric|visualizer|hd|hq|4k|8k|full\s*song|music\s*video|mv|slowed|reverb|bass|status|remix|\bfeat\.?|\bft\.?)[^)]*\)/gi, '')
+    .replace(/\s*\[[^\]]*(official|video|audio|lyric|visualizer|hd|hq|4k|8k|full\s*song|music\s*video|mv|\bfeat\.?|\bft\.?)[^\]]*\]/gi, '')
+    .replace(/\s*\|\s*.*$/g, '') // drop "| T-Series | Movie Name" trailing pipe metadata
+    .replace(/\s+\b(?:feat\.?|ft\.?)\s+.*$/gi, '')
+    .replace(/[\u{1F300}-\u{1FAFF}]/gu, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+function parseYouTubeTitleParts(rawTitle: string, rawArtist: string): {
+  trackName: string;
+  artistName: string;
+  fuzzyQuery: string;
+} {
+  const cleaned = sanitizeLyricsTitle(rawTitle);
+  const cleanArtist = rawArtist
+    .replace(/\s*-\s*Topic$/i, '')
+    .replace(/VEVO$/i, '')
+    .trim();
+  const artistUsable = Boolean(cleanArtist) && !GENERIC_UPLOADER_RE.test(cleanArtist);
+
+  // Common YouTube pattern: "Artist - Song Title"
+  const dashMatch = cleaned.match(/^(.+?)\s[-–—]\s(.+)$/);
+  if (dashMatch) {
+    const left = dashMatch[1].trim();
+    const right = dashMatch[2].trim();
+    return {
+      trackName: right,
+      artistName: left,
+      fuzzyQuery: `${left} ${right}`,
+    };
+  }
+
+  return {
+    trackName: cleaned,
+    artistName: artistUsable ? cleanArtist : '',
+    fuzzyQuery: artistUsable ? `${cleaned} ${cleanArtist}` : cleaned,
+  };
+}
+
+function tokenizeForLyrics(text: string): string[] {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9\u0900-\u097f\u00c0-\u024f\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 2);
+}
+
+function tokenOverlapRatio(target: string, candidate: string): number {
+  const tTokens = tokenizeForLyrics(target);
+  const cTokens = new Set(tokenizeForLyrics(candidate));
+  if (tTokens.length === 0 || cTokens.size === 0) return 0;
+  let hits = 0;
+  for (const w of tTokens) {
+    if (cTokens.has(w)) hits += 1;
+  }
+  return hits / tTokens.length;
+}
+
+function pickBestLyricMatch(
+  candidates: any[],
+  opts: { targetTrack?: string; targetArtist?: string; targetDuration?: number }
+): any | null {
+  const valid = candidates.filter((c) => Boolean(c?.syncedLyrics || c?.plainLyrics));
+  if (valid.length === 0) return null;
+
+  let best: any | null = null;
+  let bestScore = -Infinity;
+
+  const normTargetTrack = (opts.targetTrack || '').trim().toLowerCase();
+  const normTargetArtist = (opts.targetArtist || '').trim().toLowerCase();
+
+  for (const item of valid) {
+    let score = 0;
+    const candTrack = String(item.trackName || '');
+    const candArtist = String(item.artistName || '');
+    const candCombined = `${candTrack} ${candArtist}`;
+
+    if (normTargetTrack) {
+      const trackRatio = tokenOverlapRatio(normTargetTrack, candTrack);
+      const combinedRatio = tokenOverlapRatio(normTargetTrack, candCombined);
+      const bestTitleRatio = Math.max(trackRatio, combinedRatio * 0.8);
+      if (candTrack.trim().toLowerCase() === normTargetTrack) {
+        score += 1200;
+      } else if (bestTitleRatio > 0) {
+        score += Math.round(bestTitleRatio * 900);
+      } else {
+        // Heavily penalize completely unrelated track titles
+        score -= 1200;
+      }
+    }
+
+    if (normTargetArtist) {
+      const artistRatio = Math.max(
+        tokenOverlapRatio(normTargetArtist, candArtist),
+        tokenOverlapRatio(normTargetArtist, candCombined) * 0.7
+      );
+      score += Math.round(artistRatio * 550);
+    }
+
+    if (item.syncedLyrics) score += 320;
+    else if (item.plainLyrics) score += 80;
+
+    if (
+      typeof opts.targetDuration === 'number' &&
+      opts.targetDuration > 10 &&
+      typeof item.duration === 'number' &&
+      item.duration > 0
+    ) {
+      const diff = Math.abs(item.duration - opts.targetDuration);
+      if (diff <= 5) score += 260;
+      else if (diff <= 15) score += 140;
+      else score -= Math.min(220, diff * 1.5);
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      best = item;
+    }
+  }
+
+  return best;
+}
+
 app.get('/api/lyrics', async (req, res) => {
+  const manualQuery = String(req.query.q || '').trim().slice(0, 140);
   const title = String(req.query.title || '').trim();
   const artist = String(req.query.artist || '').trim();
-  if (!title) return res.status(400).json({ error: 'Title required' });
+  const durationNum = Number(req.query.duration || 0);
+  const targetDuration = Number.isFinite(durationNum) && durationNum > 0 ? durationNum : undefined;
 
-  const queryLrclib = async (trackName: string, artistName?: string) => {
-    const url = `https://lrclib.net/api/search?track_name=${encodeURIComponent(trackName)}${
-      artistName ? `&artist_name=${encodeURIComponent(artistName)}` : ''
-    }`;
-    const response = await axios.get(url, {
-      headers: { 'User-Agent': 'Sangeetkar Music Player v2.0 (https://musicapp.alwaystired.me)' },
-      timeout: 8000,
+  if (!manualQuery && !title) {
+    return res.status(400).json({ error: 'Title or search query required' });
+  }
+
+  const cacheKey = `${manualQuery || title}::${artist}::${targetDuration ? Math.round(targetDuration / 5) * 5 : 0}`.toLowerCase();
+  const cached = lyricsCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return res.json(cached.payload);
+  }
+
+  const lrclibHeaders = {
+    'User-Agent': 'Sangeetkar Music Player v2.1 (https://musicapp.alwaystired.me)',
+  };
+
+  const fetchLrclib = async (params: Record<string, string>) => {
+    const qs = new URLSearchParams(params).toString();
+    const response = await axios.get(`https://lrclib.net/api/search?${qs}`, {
+      headers: lrclibHeaders,
+      timeout: 7000,
     });
     return Array.isArray(response.data) ? response.data : [];
   };
 
   try {
-    let results = await queryLrclib(title, artist || undefined);
-    // Fallback: YouTube channel names like "T-Series", "SonyMusicIndiaVEVO", "Topic" often miss on lrclib
-    if (results.length === 0 && artist) {
-      results = await queryLrclib(title);
+    let candidates: any[] = [];
+    let matchOpts: { targetTrack?: string; targetArtist?: string; targetDuration?: number } = {
+      targetDuration,
+    };
+
+    if (manualQuery) {
+      candidates = await fetchLrclib({ q: manualQuery });
+      matchOpts = { targetTrack: manualQuery, targetDuration };
+    } else {
+      const parsed = parseYouTubeTitleParts(title, artist);
+      matchOpts = {
+        targetTrack: parsed.trackName,
+        targetArtist: parsed.artistName,
+        targetDuration,
+      };
+
+      // Pass 1: Structured track + artist lookup when artist is reliable
+      if (parsed.trackName && parsed.artistName) {
+        candidates = await fetchLrclib({
+          track_name: parsed.trackName,
+          artist_name: parsed.artistName,
+        });
+      }
+
+      // Pass 2: Full-text fuzzy query (handles swapped "Title - Artist" & Bollywood/global titles!)
+      if (!candidates.some((c) => c?.syncedLyrics) && parsed.fuzzyQuery) {
+        const fuzzy = await fetchLrclib({ q: parsed.fuzzyQuery });
+        candidates = [...candidates, ...fuzzy];
+      }
+
+      // Pass 3: Bare cleaned track name fallback
+      if (candidates.length === 0 && parsed.trackName && parsed.trackName !== parsed.fuzzyQuery) {
+        candidates = await fetchLrclib({ q: parsed.trackName });
+      }
     }
 
-    if (results.length === 0) {
+    const bestMatch = pickBestLyricMatch(candidates, matchOpts);
+    if (!bestMatch) {
       return res.status(404).json({ error: 'No lyrics found' });
     }
 
-    const bestMatch = results.find((r: any) => r.syncedLyrics) || results[0];
-    res.json({
+    const payload = {
       trackName: bestMatch.trackName,
       artistName: bestMatch.artistName,
+      duration: bestMatch.duration || null,
       syncedLyrics: bestMatch.syncedLyrics || null,
       plainLyrics: bestMatch.plainLyrics || null,
-    });
+    };
+
+    if (lyricsCache.size >= 250) {
+      const oldest = lyricsCache.keys().next().value;
+      if (oldest) lyricsCache.delete(oldest);
+    }
+    lyricsCache.set(cacheKey, { payload, expiresAt: Date.now() + 15 * 60 * 1000 });
+    return res.json(payload);
   } catch (error: any) {
     console.error('[Lyrics] Error:', error.message);
-    res.status(500).json({ error: 'Failed to fetch lyrics' });
+    return res.status(500).json({ error: 'Failed to fetch lyrics' });
   }
 });
 
@@ -1100,6 +1282,216 @@ io.on('connection', (socket: Socket) => {
     roomManager.deleteRoom(roomId);
     io.to(roomId).emit('force_disconnect', { reason: 'room_deleted' });
     io.in(roomId).socketsLeave(roomId);
+  });
+
+  // --- Participant Song & Playlist Suggestions (Vote-to-Approve + Host Approval) ---
+  const emitSuggestions = (room: Room, roomId: string) => {
+    io.to(roomId).emit('suggestions_updated', {
+      suggestions: room.suggestions,
+      voteThreshold: roomManager.getVoteThreshold(room),
+    });
+  };
+
+  const promoteSuggestionToQueue = async (
+    room: Room,
+    roomId: string,
+    suggestion: TrackSuggestion,
+    opts: { by: 'host' | 'vote'; playNext?: boolean }
+  ) => {
+    room.suggestions = room.suggestions.filter((s) => s.id !== suggestion.id);
+    emitSuggestions(room, roomId);
+
+    const items = suggestion.tracks.map((t) =>
+      normalizeQueueItem(t, suggestion.suggestedBy.username)
+    );
+    if (items.length === 0) return;
+
+    if (opts.playNext) {
+      room.queue.unshift(...items);
+    } else {
+      room.queue.push(...items);
+    }
+
+    io.to(roomId).emit('suggestion:approved', {
+      title: suggestion.title,
+      kind: suggestion.kind,
+      count: items.length,
+      by: opts.by,
+      suggestedBy: suggestion.suggestedBy.username,
+    });
+
+    if (!room.currentVideoId && room.queue.length > 0) {
+      const firstTrack = room.queue.shift()!;
+      io.to(roomId).emit('queue_updated', room.queue);
+      await ensureResolved(firstTrack);
+      if (isValidVideoId(firstTrack.videoId)) {
+        const sync = roomManager.setPlaying(room, {
+          videoId: firstTrack.videoId,
+          track: firstTrack,
+          position: 0,
+        });
+        io.to(roomId).emit('sync:state', sync);
+        scheduleAutoAdvance(room, roomId);
+      }
+      prewarmNextInQueue(room, roomId);
+      return;
+    }
+
+    io.to(roomId).emit('queue_updated', room.queue);
+    prewarmNextInQueue(room, roomId);
+  };
+
+  socket.on(
+    'suggestion:add',
+    async (data: {
+      roomId: string;
+      kind?: 'track' | 'playlist';
+      title?: string;
+      tracks?: any[];
+      item?: any;
+    }) => {
+      const roomId = data?.roomId?.trim().toLowerCase();
+      const room = roomId ? roomManager.getRoom(roomId) : undefined;
+      if (!room) return;
+
+      const sender = room.users.find((u) => u.socketId === socket.id);
+      if (!sender) return;
+
+      const rawTracks = Array.isArray(data.tracks)
+        ? data.tracks
+        : data.item
+        ? [data.item]
+        : [];
+      if (rawTracks.length === 0) return;
+
+      const normalizedTracks = rawTracks
+        .slice(0, 100)
+        .map((t) => normalizeQueueItem(t, sender.username));
+      const kind: 'track' | 'playlist' =
+        data.kind === 'playlist' || normalizedTracks.length > 1 ? 'playlist' : 'track';
+
+      // Deduplicate single-track suggestions: if same videoId is already pending, upvote it instead
+      if (kind === 'track' && normalizedTracks[0].videoId) {
+        const existing = room.suggestions.find(
+          (s) => s.kind === 'track' && s.tracks[0]?.videoId === normalizedTracks[0].videoId
+        );
+        if (existing) {
+          if (!existing.votes.includes(sender.id)) {
+            existing.votes.push(sender.id);
+          }
+          const required = roomManager.getVoteThreshold(room);
+          if (existing.votes.length >= required) {
+            await promoteSuggestionToQueue(room, roomId, existing, { by: 'vote' });
+          } else {
+            emitSuggestions(room, roomId);
+          }
+          return;
+        }
+      }
+
+      const first = normalizedTracks[0];
+      const title =
+        kind === 'playlist'
+          ? String(data.title || 'Suggested Playlist').slice(0, 140)
+          : first.title;
+      const subtitle =
+        kind === 'playlist'
+          ? `${normalizedTracks.length} tracks`
+          : first.author || 'Unknown Artist';
+
+      const suggestion: TrackSuggestion = {
+        id: crypto.randomUUID(),
+        kind,
+        title,
+        subtitle,
+        thumbnail: first.thumbnail || '',
+        tracks: normalizedTracks,
+        suggestedBy: {
+          userId: sender.id,
+          username: sender.username,
+          avatar: sender.avatar,
+          avatarColor: sender.avatarColor,
+        },
+        votes: [sender.id],
+        createdAt: Date.now(),
+      };
+
+      room.suggestions.push(suggestion);
+      if (room.suggestions.length > 30) {
+        room.suggestions = room.suggestions.slice(-30);
+      }
+
+      emitSuggestions(room, roomId);
+      socket.to(roomId).emit('suggestion:created', {
+        title: suggestion.title,
+        kind: suggestion.kind,
+        count: suggestion.tracks.length,
+        username: sender.username,
+      });
+    }
+  );
+
+  socket.on('suggestion:vote', async (data: { roomId: string; suggestionId: string }) => {
+    const roomId = data?.roomId?.trim().toLowerCase();
+    const room = roomId ? roomManager.getRoom(roomId) : undefined;
+    if (!room || !data?.suggestionId) return;
+
+    const sender = room.users.find((u) => u.socketId === socket.id);
+    if (!sender) return;
+
+    const suggestion = room.suggestions.find((s) => s.id === data.suggestionId);
+    if (!suggestion) return;
+
+    const idx = suggestion.votes.indexOf(sender.id);
+    if (idx >= 0) {
+      suggestion.votes.splice(idx, 1);
+    } else {
+      suggestion.votes.push(sender.id);
+    }
+
+    const required = roomManager.getVoteThreshold(room);
+    if (suggestion.votes.length >= required) {
+      await promoteSuggestionToQueue(room, roomId, suggestion, { by: 'vote' });
+    } else {
+      emitSuggestions(room, roomId);
+    }
+  });
+
+  socket.on(
+    'suggestion:approve',
+    async (data: { roomId: string; suggestionId: string; playNext?: boolean }) => {
+      const roomId = data?.roomId?.trim().toLowerCase();
+      const room = roomId ? roomManager.getRoom(roomId) : undefined;
+      if (!room || !data?.suggestionId || !roomManager.hasControlPermission(room, socket.id)) return;
+
+      const suggestion = room.suggestions.find((s) => s.id === data.suggestionId);
+      if (!suggestion) return;
+
+      await promoteSuggestionToQueue(room, roomId, suggestion, {
+        by: 'host',
+        playNext: Boolean(data.playNext),
+      });
+    }
+  );
+
+  socket.on('suggestion:reject', (data: { roomId: string; suggestionId: string }) => {
+    const roomId = data?.roomId?.trim().toLowerCase();
+    const room = roomId ? roomManager.getRoom(roomId) : undefined;
+    if (!room || !data?.suggestionId) return;
+
+    const sender = room.users.find((u) => u.socketId === socket.id);
+    if (!sender) return;
+
+    const suggestion = room.suggestions.find((s) => s.id === data.suggestionId);
+    if (!suggestion) return;
+
+    const canRemove =
+      roomManager.hasControlPermission(room, socket.id) ||
+      suggestion.suggestedBy.userId === sender.id;
+    if (!canRemove) return;
+
+    room.suggestions = room.suggestions.filter((s) => s.id !== data.suggestionId);
+    emitSuggestions(room, roomId);
   });
 
   socket.on('reaction:send', (data: { roomId: string; emoji: string; username?: string }) => {

@@ -39,6 +39,7 @@ interface PlaybackBarProps {
   showLyrics: boolean;
   isSidebarOpen: boolean;
   queueCount: number;
+  suggestionCount: number;
   listenerCount: number;
   clockStats: ClockStats;
   canGoPrevious: boolean;
@@ -92,6 +93,7 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
   showLyrics,
   isSidebarOpen,
   queueCount,
+  suggestionCount,
   listenerCount,
   clockStats,
   canGoPrevious,
@@ -495,15 +497,23 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
             <button
               type="button"
               onClick={onToggleSidebar}
-              className={`tactile-icon w-9 h-9 rounded-full flex items-center justify-center cursor-pointer ml-0.5 ${
+              className={`relative tactile-icon w-9 h-9 rounded-full flex items-center justify-center cursor-pointer ml-0.5 ${
                 isSidebarOpen
                   ? 'bg-white/14 text-white ring-1 ring-white/20'
                   : 'text-[var(--ink-secondary)] hover:text-white hover:bg-white/[0.08]'
               }`}
-              title={isSidebarOpen ? 'Hide side panel' : 'Open Queue & Room panel'}
+              title={isSidebarOpen ? 'Hide side panel' : 'Open Queue, Requests & Room panel'}
               aria-label="Toggle Queue panel"
             >
               <PanelRight className="w-[17px] h-[17px]" />
+              {suggestionCount > 0 && !isSidebarOpen && (
+                <span
+                  className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full ring-2 ring-[#11131d]"
+                  style={{
+                    backgroundColor: 'color-mix(in srgb, var(--ambient-primary) 85%, #ffffff)',
+                  }}
+                />
+              )}
             </button>
           </div>
         </div>
@@ -674,16 +684,15 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
           </button>
 
           <div className="flex items-center gap-1">
-            {canControl && (
-              <button
-                type="button"
-                onClick={() => onMobileOpenSheet('search')}
-                className="tactile-icon w-9 h-9 rounded-full flex items-center justify-center text-white/75 hover:text-white hover:bg-white/10"
-                aria-label="Search or import track"
-              >
-                <Search className="w-[17px] h-[17px]" />
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => onMobileOpenSheet('search')}
+              className="tactile-icon w-9 h-9 rounded-full flex items-center justify-center text-white/75 hover:text-white hover:bg-white/10"
+              aria-label={canControl ? 'Search or import track' : 'Suggest a song or playlist'}
+              title={canControl ? 'Search or import' : 'Suggest a song or playlist'}
+            >
+              <Search className="w-[17px] h-[17px]" />
+            </button>
 
             <button
               type="button"
@@ -709,12 +718,22 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
             <button
               type="button"
               onClick={() => onMobileOpenSheet('queue')}
-              className="tactile-icon h-9 px-2.5 rounded-full flex items-center gap-1 text-white/85 hover:text-white hover:bg-white/10"
-              aria-label="Open queue"
+              className="relative tactile-icon h-9 px-2.5 rounded-full flex items-center gap-1 text-white/85 hover:text-white hover:bg-white/10"
+              aria-label="Open queue and requests"
             >
               <ListMusic className="w-[17px] h-[17px]" />
-              {queueCount > 0 && (
-                <span className="font-mono-num text-[11px] text-white/85">{queueCount}</span>
+              {(queueCount > 0 || suggestionCount > 0) && (
+                <span className="font-mono-num text-[11px] text-white/85">
+                  {queueCount + suggestionCount}
+                </span>
+              )}
+              {suggestionCount > 0 && (
+                <span
+                  className="absolute top-1.5 right-1 w-1.5 h-1.5 rounded-full"
+                  style={{
+                    backgroundColor: 'color-mix(in srgb, var(--ambient-primary) 85%, #ffffff)',
+                  }}
+                />
               )}
             </button>
           </div>

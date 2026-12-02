@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef, useCallback, useMemo } from 'react';
-import { Maximize2, Minimize2, Music2 } from 'lucide-react';
+import { Maximize2, Minimize2, Minus, Music2, Plus, RotateCcw, Search, X } from 'lucide-react';
 import { BACKEND_URL } from '../config';
 
 interface LyricLine {
@@ -8,8 +8,9 @@ interface LyricLine {
 }
 
 interface LyricsPanelProps {
-  currentTrack: { title: string; author: string; videoId: string } | null;
+  currentTrack: { title: string; author: string; videoId: string; duration?: number } | null;
   progress: number;
+  duration?: number;
   variant?: 'stage' | 'panel';
   canControl?: boolean;
   onSeek?: (seconds: number) => void;
@@ -21,14 +22,14 @@ type LyricsState = 'idle' | 'loading' | 'found' | 'not_found' | 'error';
 
 const parseLRC = (lrc: string): LyricLine[] => {
   const lines: LyricLine[] = [];
-  const regex = /\[(\d{2}):(\d{2})\.(\d{2,3})\]\s*(.*)/;
+  const regex = /\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]\s*(.*)/;
 
   for (const line of lrc.split('\n')) {
     const match = line.match(regex);
     if (match) {
       const minutes = parseInt(match[1], 10);
       const seconds = parseInt(match[2], 10);
-      const ms = parseInt(match[3].padEnd(3, '0'), 10);
+      const ms = match[3] ? parseInt(match[3].padEnd(3, '0'), 10) : 0;
       const time = minutes * 60 + seconds + ms / 1000;
       const text = match[4].trim();
       if (text) lines.push({ time, text });
@@ -38,24 +39,17 @@ const parseLRC = (lrc: string): LyricLine[] => {
   return lines.sort((a, b) => a.time - b.time);
 };
 
-const cleanTitle = (title: string): string => {
-  return title
-    .replace(/\s*\(.*?(official|video|audio|lyric|visualizer|hd|hq|4k|full song|music video).*?\)/gi, '')
-    .replace(/\s*\[.*?(official|video|audio|lyric|visualizer|hd|hq|4k|full song|music video).*?\]/gi, '')
-    .replace(/\s*[-|]\s*(official|video|audio|lyric|visualizer).*$/gi, '')
-    .replace(/\s*(ft|feat)\.?\s*.*/gi, '')
-    .trim();
-};
-
 function formatLyricTimestamp(sec: number): string {
-  const m = Math.floor(sec / 60);
-  const s = Math.floor(sec % 60);
+  const clamped = Math.max(0, sec);
+  const m = Math.floor(clamped / 60);
+  const s = Math.floor(clamped % 60);
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
 const LyricsPanel: React.FC<LyricsPanelProps> = ({
   currentTrack,
   progress,
+  duration,
   variant = 'stage',
   canControl = false,
   onSeek,
@@ -65,47 +59,60 @@ const LyricsPanel: React.FC<LyricsPanelProps> = ({
   const [state, setState] = useState<LyricsState>('idle');
   const [syncedLyrics, setSyncedLyrics] = useState<LyricLine[]>([]);
   const [plainLyrics, setPlainLyrics] = useState<string>('');
+  const [matchedMeta, setMatchedMeta] = useState<{ trackName?: string; artistName?: string } | null>(null);
+  const [offsetSec, setOffsetSec] = useState<number>(0);
+  const [showManualSearch, setShowManualSearch] = useState(false);
+  const [manualQuery, setManualQuery] = useState('');
+
   const containerRef = useRef<HTMLDivElement>(null);
   const lineRefs = useRef<Map<number, HTMLElement>>(new Map());
+  const abortRef = useRef<AbortController | null>(null);
 
   const trackVideoId = currentTrack?.videoId || null;
   const trackTitle = currentTrack?.title || '';
   const trackAuthor = currentTrack?.author || '';
+  const effectiveDuration = duration || currentTrack?.duration || 0;
+  const effectiveDurationRef = useRef(effectiveDuration);
+  effectiveDurationRef.current = effectiveDuration;
 
-  useEffect(() => {
-    if (!trackVideoId || !trackTitle) {
-      setState('idle');
-      setSyncedLyrics([]);
-      setPlainLyrics('');
-      return;
-    }
+  const fetchLyrics = useCallback(
+    async (opts: { title?: string; artist?: string; duration?: number; manualQ?: string }) => {
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
 
-    let cancelled = false;
-    const controller = new AbortController();
-
-    const run = async () => {
       setState('loading');
       setSyncedLyrics([]);
       setPlainLyrics('');
+      setMatchedMeta(null);
 
       try {
-        const cleaned = cleanTitle(trackTitle);
-        const res = await fetch(
-          `${BACKEND_URL}/api/lyrics?title=${encodeURIComponent(cleaned)}&artist=${encodeURIComponent(trackAuthor)}`,
-          {
-            signal: controller.signal,
-            headers: { 'ngrok-skip-browser-warning': 'true' },
-          }
-        );
+        const params = new URLSearchParams();
+        if (opts.manualQ) {
+          params.set('q', opts.manualQ);
+        } else {
+          if (opts.title) params.set('title', opts.title);
+          if (opts.artist) params.set('artist', opts.artist);
+        }
+        if (opts.duration && opts.duration > 10) {
+          params.set('duration', String(Math.round(opts.duration)));
+        }
 
-        if (cancelled) return;
+        const res = await fetch(`${BACKEND_URL}/api/lyrics?${params.toString()}`, {
+          signal: controller.signal,
+          headers: { 'ngrok-skip-browser-warning': 'true' },
+        });
+
+        if (controller.signal.aborted) return;
         if (!res.ok) {
           setState('not_found');
           return;
         }
 
         const data = await res.json();
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
+
+        setMatchedMeta({ trackName: data.trackName, artistName: data.artistName });
 
         if (data.syncedLyrics) {
           const parsed = parseLRC(data.syncedLyrics);
@@ -124,28 +131,47 @@ const LyricsPanel: React.FC<LyricsPanelProps> = ({
 
         setState('not_found');
       } catch (e: unknown) {
-        if (!cancelled && !(e instanceof Error && e.name === 'AbortError')) {
+        if (!controller.signal.aborted && !(e instanceof Error && e.name === 'AbortError')) {
           setState('error');
         }
       }
-    };
+    },
+    []
+  );
 
-    run();
+  // Fetch lyrics automatically whenever the track changes
+  useEffect(() => {
+    setOffsetSec(0);
+    setShowManualSearch(false);
+    setManualQuery('');
+
+    if (!trackVideoId || !trackTitle) {
+      abortRef.current?.abort();
+      setState('idle');
+      setSyncedLyrics([]);
+      setPlainLyrics('');
+      setMatchedMeta(null);
+      return;
+    }
+
+    fetchLyrics({ title: trackTitle, artist: trackAuthor, duration: effectiveDurationRef.current });
+
     return () => {
-      cancelled = true;
-      controller.abort();
+      abortRef.current?.abort();
     };
-  }, [trackVideoId, trackTitle, trackAuthor]);
+  }, [trackVideoId, trackTitle, trackAuthor, fetchLyrics]);
+
+  const effectiveProgress = progress + offsetSec;
 
   const activeLine = useMemo(() => {
     if (syncedLyrics.length === 0) return -1;
     for (let i = syncedLyrics.length - 1; i >= 0; i--) {
-      if (progress >= syncedLyrics[i].time - 0.25) {
+      if (effectiveProgress >= syncedLyrics[i].time - 0.25) {
         return i;
       }
     }
     return -1;
-  }, [progress, syncedLyrics]);
+  }, [effectiveProgress, syncedLyrics]);
 
   useEffect(() => {
     if (activeLine < 0) return;
@@ -159,6 +185,15 @@ const LyricsPanel: React.FC<LyricsPanelProps> = ({
     if (el) lineRefs.current.set(index, el);
     else lineRefs.current.delete(index);
   }, []);
+
+  const handleManualSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = manualQuery.trim();
+    if (!q) return;
+    setShowManualSearch(false);
+    setOffsetSec(0);
+    fetchLyrics({ manualQ: q, duration: effectiveDuration });
+  };
 
   const isStage = variant === 'stage';
 
@@ -176,71 +211,160 @@ const LyricsPanel: React.FC<LyricsPanelProps> = ({
     );
   }
 
-  if (state === 'loading') {
-    return (
-      <div className="h-full flex flex-col justify-center gap-4 px-6 sm:px-8" aria-label="Loading lyrics">
-        {[68, 86, 54, 78, 62, 48].map((w, i) => (
-          <div
-            key={i}
-            className={`skeleton-shimmer rounded-full ${isStage ? 'h-6' : 'h-4'}`}
-            style={{ width: `${w}%`, opacity: 1 - i * 0.1 }}
-          />
-        ))}
-      </div>
-    );
-  }
-
-  if (state === 'not_found') {
-    return (
-      <div className="h-full flex flex-col items-center justify-center text-center px-6 gap-2">
-        <p className="text-sm font-medium text-[var(--ink-secondary)]">No lyrics available</p>
-        <p className="text-xs text-[var(--ink-tertiary)] truncate max-w-[240px]">{trackTitle}</p>
-      </div>
-    );
-  }
-
-  if (state === 'error') {
-    return (
-      <div className="h-full flex flex-col items-center justify-center text-center px-6 gap-1.5">
-        <p className="text-sm font-medium text-rose-300/90">Couldn&apos;t load lyrics</p>
-        <p className="text-xs text-[var(--ink-tertiary)]">Playback stays unaffected.</p>
-      </div>
-    );
-  }
-
   return (
     <div className="relative h-full flex flex-col min-h-0">
-      {onToggleExpand && (
-        <div className="flex items-center justify-between px-4 pt-3 pb-1 shrink-0">
-          <span className="text-[11px] font-medium text-[var(--ink-tertiary)]">
-            {syncedLyrics.length > 0
+      {/* Compact Lyrics Controls Toolbar */}
+      <div className="flex items-center justify-between gap-2 px-4 pt-3 pb-1.5 shrink-0">
+        <div className="min-w-0 flex items-center gap-2">
+          <span className="text-[11px] font-medium text-[var(--ink-tertiary)] truncate">
+            {state === 'found' && syncedLyrics.length > 0
               ? canControl
-                ? 'Synced · tap a line to seek'
+                ? 'Synced · tap line to seek'
                 : 'Synced lyrics'
-              : 'Lyrics'}
+              : state === 'found'
+              ? 'Lyrics'
+              : matchedMeta?.trackName || 'Lyrics'}
           </span>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {/* Sync timing offset nudge (-0.5s / +0.5s) */}
+          {state === 'found' && syncedLyrics.length > 0 && (
+            <div className="flex items-center gap-0.5 rounded-full bg-white/[0.05] ring-1 ring-white/[0.08] px-1 py-0.5">
+              <button
+                type="button"
+                onClick={() => setOffsetSec((v) => Math.round((v - 0.5) * 10) / 10)}
+                className="w-5 h-5 rounded-full flex items-center justify-center text-white/60 hover:text-white hover:bg-white/10 cursor-pointer"
+                title="Delay lyrics by 0.5s"
+                aria-label="Delay lyrics by 0.5 seconds"
+              >
+                <Minus className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setOffsetSec(0)}
+                disabled={offsetSec === 0}
+                className="font-mono-num text-[10px] px-1.5 text-white/75 hover:text-white disabled:text-white/40 cursor-pointer disabled:cursor-default"
+                title="Lyrics timing offset (click to reset)"
+              >
+                {offsetSec === 0 ? 'Sync' : `${offsetSec > 0 ? '+' : ''}${offsetSec.toFixed(1)}s`}
+              </button>
+              <button
+                type="button"
+                onClick={() => setOffsetSec((v) => Math.round((v + 0.5) * 10) / 10)}
+                className="w-5 h-5 rounded-full flex items-center justify-center text-white/60 hover:text-white hover:bg-white/10 cursor-pointer"
+                title="Advance lyrics by 0.5s"
+                aria-label="Advance lyrics by 0.5 seconds"
+              >
+                <Plus className="w-3 h-3" />
+              </button>
+            </div>
+          )}
+
+          {/* Manual lyrics search toggle */}
           <button
             type="button"
-            onClick={onToggleExpand}
-            className="glass-pill px-2.5 py-1 rounded-full text-[11px] font-medium text-white/80 hover:text-white flex items-center gap-1.5 cursor-pointer"
-            title={isExpanded ? 'Return to artwork' : 'Expand lyrics to stage'}
+            onClick={() => {
+              setShowManualSearch((v) => !v);
+              if (!manualQuery) setManualQuery(trackTitle);
+            }}
+            className={`glass-pill w-7 h-7 rounded-full flex items-center justify-center cursor-pointer ${
+              showManualSearch ? 'text-white ring-1 ring-white/20' : 'text-white/65 hover:text-white'
+            }`}
+            title="Search different lyrics"
+            aria-label="Search lyrics manually"
           >
-            {isExpanded ? (
-              <>
-                <Minimize2 className="w-3 h-3" />
-                <span>Artwork</span>
-              </>
-            ) : (
-              <>
-                <Maximize2 className="w-3 h-3" />
-                <span>Stage</span>
-              </>
-            )}
+            {showManualSearch ? <X className="w-3.5 h-3.5" /> : <Search className="w-3.5 h-3.5" />}
           </button>
+
+          {onToggleExpand && (
+            <button
+              type="button"
+              onClick={onToggleExpand}
+              className="glass-pill px-2.5 py-1 rounded-full text-[11px] font-medium text-white/80 hover:text-white flex items-center gap-1.5 cursor-pointer"
+              title={isExpanded ? 'Return to artwork' : 'Expand lyrics to stage'}
+            >
+              {isExpanded ? (
+                <>
+                  <Minimize2 className="w-3 h-3" />
+                  <span>Artwork</span>
+                </>
+              ) : (
+                <>
+                  <Maximize2 className="w-3 h-3" />
+                  <span>Stage</span>
+                </>
+              )}
+            </button>
+          )}
         </div>
+      </div>
+
+      {/* Optional Manual Lyrics Search Bar */}
+      {showManualSearch && (
+        <form onSubmit={handleManualSubmit} className="px-4 pb-2 shrink-0">
+          <div className="glass-input rounded-full pl-3.5 pr-1.5 py-1 flex items-center gap-2">
+            <input
+              type="text"
+              value={manualQuery}
+              onChange={(e) => setManualQuery(e.target.value)}
+              placeholder="Song title & artist…"
+              autoFocus
+              className="flex-1 min-w-0 bg-transparent text-xs text-[#f5f6fa] placeholder:text-white/40 focus:outline-none py-1"
+            />
+            <button
+              type="submit"
+              disabled={!manualQuery.trim()}
+              className="glass-cta px-3 py-1 rounded-full text-[11px] font-semibold cursor-pointer disabled:opacity-40"
+            >
+              Find
+            </button>
+          </div>
+        </form>
       )}
 
-      {syncedLyrics.length > 0 ? (
+      {/* Body States */}
+      {state === 'loading' ? (
+        <div className="flex-1 flex flex-col justify-center gap-4 px-6 sm:px-8" aria-label="Loading lyrics">
+          {[68, 86, 54, 78, 62, 48].map((w, i) => (
+            <div
+              key={i}
+              className={`skeleton-shimmer rounded-full ${isStage ? 'h-6' : 'h-4'}`}
+              style={{ width: `${w}%`, opacity: 1 - i * 0.1 }}
+            />
+          ))}
+        </div>
+      ) : state === 'not_found' ? (
+        <div className="flex-1 flex flex-col items-center justify-center text-center px-6 gap-2.5">
+          <p className="text-sm font-medium text-[var(--ink-secondary)]">No lyrics matched automatically</p>
+          <p className="text-xs text-[var(--ink-tertiary)] truncate max-w-[260px]">{trackTitle}</p>
+          <button
+            type="button"
+            onClick={() => {
+              setShowManualSearch(true);
+              setManualQuery(trackTitle);
+            }}
+            className="glass-pill mt-1 px-3.5 py-1.5 rounded-full text-xs font-medium text-white/85 flex items-center gap-1.5 cursor-pointer"
+          >
+            <Search className="w-3.5 h-3.5" />
+            <span>Search lyrics manually</span>
+          </button>
+        </div>
+      ) : state === 'error' ? (
+        <div className="flex-1 flex flex-col items-center justify-center text-center px-6 gap-2">
+          <p className="text-sm font-medium text-rose-300/90">Couldn&apos;t load lyrics</p>
+          <button
+            type="button"
+            onClick={() =>
+              fetchLyrics({ title: trackTitle, artist: trackAuthor, duration: effectiveDuration })
+            }
+            className="glass-pill px-3.5 py-1.5 rounded-full text-xs font-medium text-white/85 flex items-center gap-1.5 cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Retry</span>
+          </button>
+        </div>
+      ) : syncedLyrics.length > 0 ? (
         <div
           ref={containerRef}
           className={`lyrics-container flex-1 flex flex-col overflow-y-auto thin-scroll ${
@@ -259,7 +383,7 @@ const LyricsPanel: React.FC<LyricsPanelProps> = ({
                 type="button"
                 disabled={!clickable}
                 ref={(el) => setLineRef(i, el)}
-                onClick={() => clickable && onSeek?.(line.time)}
+                onClick={() => clickable && onSeek?.(Math.max(0, line.time - offsetSec))}
                 className={`lyrics-line group w-full text-left flex items-baseline justify-between gap-3 rounded-xl transition-colors ${
                   isStage ? 'py-2.5 px-3' : 'py-2 px-2'
                 } ${clickable ? 'cursor-pointer hover:bg-white/[0.04]' : 'cursor-default'} ${

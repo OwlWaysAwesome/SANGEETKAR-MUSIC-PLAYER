@@ -21,6 +21,23 @@ export interface RoomUser {
   joinedAt?: number;
 }
 
+export interface TrackSuggestion {
+  id: string;
+  kind: 'track' | 'playlist';
+  title: string;
+  subtitle: string;
+  thumbnail: string;
+  tracks: Track[];
+  suggestedBy: {
+    userId: string;
+    username: string;
+    avatar?: string;
+    avatarColor?: string;
+  };
+  votes: string[];
+  createdAt: number;
+}
+
 export type PlaybackStatus = 'playing' | 'paused';
 export type LoopMode = 'off' | 'track' | 'queue';
 
@@ -40,6 +57,8 @@ export interface ClientRoomState extends SyncStatePayload {
   users: RoomUser[];
   queue: Track[];
   history: Track[];
+  suggestions?: TrackSuggestion[];
+  voteThreshold?: number;
   allowGuestControl: boolean;
   loopMode: LoopMode;
   isShuffle: boolean;

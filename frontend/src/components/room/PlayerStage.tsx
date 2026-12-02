@@ -26,6 +26,7 @@ interface PlayerStageProps {
   canControl: boolean;
   showLyrics: boolean;
   progress: number;
+  duration: number;
   users: RoomUser[];
   reactions: FloatingReaction[];
   reactionOpen: boolean;
@@ -53,6 +54,7 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
   canControl,
   showLyrics,
   progress,
+  duration,
   users,
   reactions,
   reactionOpen,
@@ -121,20 +123,20 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
             The room is quiet
           </h1>
           <p className="text-sm text-[var(--ink-secondary)] mt-2.5 max-w-[320px] leading-relaxed">
-            Search any track or paste a Spotify, YouTube, or Apple Music link to start listening together.
+            {canControl
+              ? 'Search any track or paste a Spotify, YouTube, or Apple Music link to start listening together.'
+              : 'Suggest a track or paste a playlist link — room votes or the host will kick off the music.'}
           </p>
 
           <div className="flex flex-wrap items-center justify-center gap-2.5 mt-7">
-            {canControl && (
-              <button
-                type="button"
-                onClick={onOpenSearch}
-                className="glass-cta px-5 py-2.5 rounded-full text-sm font-semibold flex items-center gap-2 cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Add first track</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={onOpenSearch}
+              className="glass-cta px-5 py-2.5 rounded-full text-sm font-semibold flex items-center gap-2 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{canControl ? 'Add first track' : 'Suggest a track'}</span>
+            </button>
             <button
               type="button"
               onClick={onCopyInvite}
@@ -183,6 +185,7 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
             <LyricsPanel
               currentTrack={currentTrack}
               progress={progress}
+              duration={duration}
               variant="stage"
               canControl={canControl}
               onSeek={onSeek}

@@ -21,6 +21,23 @@ export interface QueueItem {
   addedBy?: string;
 }
 
+export interface TrackSuggestion {
+  id: string;
+  kind: 'track' | 'playlist';
+  title: string;
+  subtitle: string;
+  thumbnail: string;
+  tracks: QueueItem[];
+  suggestedBy: {
+    userId: string;
+    username: string;
+    avatar?: string;
+    avatarColor?: string;
+  };
+  votes: string[]; // unique canonical userIds
+  createdAt: number;
+}
+
 export type PlaybackStatus = 'playing' | 'paused';
 export type LoopMode = 'off' | 'track' | 'queue';
 
@@ -42,6 +59,7 @@ export interface Room extends PlaybackState {
   users: User[];
   queue: QueueItem[];
   history: QueueItem[];
+  suggestions: TrackSuggestion[];
   allowGuestControl: boolean;
   bannedUsers: string[];
   loopMode: LoopMode;
@@ -56,6 +74,8 @@ export interface ClientRoomState extends PlaybackState {
   users: User[];
   queue: QueueItem[];
   history: QueueItem[];
+  suggestions: TrackSuggestion[];
+  voteThreshold: number;
   allowGuestControl: boolean;
   loopMode: LoopMode;
   isShuffle: boolean;

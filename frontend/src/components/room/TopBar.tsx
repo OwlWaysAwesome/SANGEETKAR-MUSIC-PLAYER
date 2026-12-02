@@ -3,7 +3,6 @@ import {
   Check,
   ChevronLeft,
   Link2,
-  Lock,
   LogOut,
   MoreHorizontal,
   PanelRight,
@@ -26,6 +25,7 @@ interface TopBarProps {
   canControl: boolean;
   allowGuestControl: boolean;
   queueCount: number;
+  suggestionCount: number;
   isSidebarOpen: boolean;
   isBuffering: boolean;
   clockStats: ClockStats;
@@ -41,7 +41,10 @@ interface TopBarProps {
   onLeaveOrDelete: () => void;
   onAddToQueue: (track: Track, playNext?: boolean) => void;
   onAddBulkToQueue: (tracks: Track[]) => void;
+  onSuggestTrack: (track: Track) => void;
+  onSuggestPlaylist: (title: string, tracks: Track[]) => void;
   onAfterSearchAction?: () => void;
+  onAfterSuggestAction?: () => void;
   onToast: (msg: string, type?: 'success' | 'error' | 'info' | 'warning') => void;
 }
 
@@ -51,6 +54,7 @@ const TopBar: React.FC<TopBarProps> = ({
   canControl,
   allowGuestControl,
   queueCount,
+  suggestionCount,
   isSidebarOpen,
   isBuffering,
   clockStats,
@@ -66,7 +70,10 @@ const TopBar: React.FC<TopBarProps> = ({
   onLeaveOrDelete,
   onAddToQueue,
   onAddBulkToQueue,
+  onSuggestTrack,
+  onSuggestPlaylist,
   onAfterSearchAction,
+  onAfterSuggestAction,
   onToast,
 }) => {
   const [copied, setCopied] = useState(false);
@@ -276,23 +283,21 @@ const TopBar: React.FC<TopBarProps> = ({
           </button>
         </div>
 
-        {/* Center: Liquid-Glass Command Search & URL Import */}
+        {/* Center: Liquid-Glass Command Search & URL Import / Suggest */}
         <div className="w-full flex justify-center">
-          {canControl ? (
-            <SearchBar
-              inputRef={searchInputRef}
-              canControl={canControl}
-              onAddToQueue={onAddToQueue}
-              onAddBulkToQueue={onAddBulkToQueue}
-              onAfterImport={onAfterSearchAction}
-              onToast={onToast}
-            />
-          ) : (
-            <div className="glass-pill px-4 py-2 rounded-full flex items-center gap-2 text-xs text-[var(--ink-secondary)]">
-              <Lock className="w-3.5 h-3.5 text-[var(--ink-tertiary)]" />
-              <span>Listening along · host controls playback</span>
-            </div>
-          )}
+          <SearchBar
+            inputRef={searchInputRef}
+            isHost={isHost}
+            canControl={canControl}
+            mode={canControl ? 'control' : 'suggest'}
+            onAddToQueue={onAddToQueue}
+            onAddBulkToQueue={onAddBulkToQueue}
+            onSuggestTrack={onSuggestTrack}
+            onSuggestPlaylist={onSuggestPlaylist}
+            onAfterImport={onAfterSearchAction}
+            onAfterSuggest={onAfterSuggestAction}
+            onToast={onToast}
+          />
         </div>
 
         {/* Right: Telemetry, Host Toggle, Identity, Panel Toggle, Leave */}
@@ -326,7 +331,7 @@ const TopBar: React.FC<TopBarProps> = ({
               title={
                 allowGuestControl
                   ? 'Everyone can control playback & queue (click to lock to host only)'
-                  : 'Host-only controls (click to allow everyone)'
+                  : 'Host-only controls — participants can still suggest songs & playlists'
               }
             >
               {allowGuestControl ? (
@@ -370,17 +375,25 @@ const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={onToggleSidebar}
-            className={`glass-pill h-9 px-3 rounded-full flex items-center gap-1.5 text-xs font-medium cursor-pointer ${
+            className={`relative glass-pill h-9 px-3 rounded-full flex items-center gap-1.5 text-xs font-medium cursor-pointer ${
               isSidebarOpen ? 'text-white ring-1 ring-white/20' : 'text-[var(--ink-secondary)]'
             }`}
-            title={isSidebarOpen ? 'Hide side panel' : 'Show Queue, Lyrics & People'}
+            title={isSidebarOpen ? 'Hide side panel' : 'Show Queue, Requests, Lyrics & People'}
             aria-label="Toggle side panel"
           >
             <PanelRight className="w-4 h-4" />
-            {queueCount > 0 && !isSidebarOpen && (
+            {(queueCount > 0 || suggestionCount > 0) && !isSidebarOpen && (
               <span className="font-mono-num text-[10px] px-1.5 py-0.5 rounded-full bg-white/14 text-white">
-                {queueCount}
+                {queueCount + suggestionCount}
               </span>
+            )}
+            {suggestionCount > 0 && !isSidebarOpen && (
+              <span
+                className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full ring-2 ring-[#0b0c12]"
+                style={{
+                  backgroundColor: 'color-mix(in srgb, var(--ambient-primary) 85%, #ffffff)',
+                }}
+              />
             )}
           </button>
 
