@@ -2,6 +2,7 @@ import { useEffect, useState, useRef, useCallback } from 'react';
 import { BACKEND_URL } from '../config';
 import { socket, getServerTime, subscribeClockStats, runClockBurst, type ClockStats } from '../lib/socket';
 import { YouTubeAudioController } from '../lib/youtubePlayer';
+import { BackgroundAudioKeepalive } from '../lib/backgroundAudio';
 import type { ActiveIdentity } from '../context/AuthContext';
 import type { ClientRoomState, LoopMode, RoomUser, SyncStatePayload, Track } from '../types/room';
 
@@ -69,14 +70,17 @@ export function useRoomSync({
   const [isMuted, setIsMuted] = useState(false);
   const preMuteVolumeRef = useRef<number>(volume || 80);
 
-  // Dual-Engine Refs: HTML5 <audio> (authenticated direct proxy) + YouTube IFrame Audio Engine (instant edge playback)
+  // Dual-Engine Refs: HTML5 <audio> (authenticated direct proxy) + YouTube IFrame Audio Engine
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const ytContainerRef = useRef<HTMLDivElement | null>(null);
   const ytControllerRef = useRef<YouTubeAudioController | null>(null);
+  const keepaliveRef = useRef<BackgroundAudioKeepalive | null>(null);
   const activeEngineRef = useRef<AudioEngine>(directStreamAvailable ? 'audio' : 'youtube');
   const directStreamAvailableRef = useRef<boolean>(directStreamAvailable);
 
   const loadedVideoIdRef = useRef<string | null>(null);
+  const optimisticNextVideoIdRef = useRef<string | null>(null);
+  const reportedDurationForRef = useRef<string | null>(null);
   const failedEnginesRef = useRef<Set<AudioEngine>>(new Set());
   const startTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isUserSeekingRef = useRef(false);
@@ -93,7 +97,9 @@ export function useRoomSync({
   const canControl = isHost || allowGuestControl;
   const canControlRef = useRef(canControl);
   const isHostRef = useRef(isHost);
+  const queueRef = useRef(queue);
   const historyRef = useRef(history);
+  const loopModeRef = useRef(loopMode);
   const onToastRef = useRef(onToast);
   const onForceDisconnectRef = useRef(onForceDisconnect);
   const volumeRef = useRef(volume);
@@ -101,12 +107,24 @@ export function useRoomSync({
 
   useEffect(() => { canControlRef.current = canControl; }, [canControl]);
   useEffect(() => { isHostRef.current = isHost; }, [isHost]);
+  useEffect(() => { queueRef.current = queue; }, [queue]);
   useEffect(() => { historyRef.current = history; }, [history]);
+  useEffect(() => { loopModeRef.current = loopMode; }, [loopMode]);
   useEffect(() => { onToastRef.current = onToast; }, [onToast]);
   useEffect(() => { onForceDisconnectRef.current = onForceDisconnect; }, [onForceDisconnect]);
   useEffect(() => { directStreamAvailableRef.current = directStreamAvailable; }, [directStreamAvailable]);
   useEffect(() => { volumeRef.current = volume; }, [volume]);
   useEffect(() => { isMutedRef.current = isMuted; }, [isMuted]);
+
+  // Initialize silent transition keepalive once per room mount
+  useEffect(() => {
+    const ka = new BackgroundAudioKeepalive();
+    keepaliveRef.current = ka;
+    return () => {
+      ka.destroy();
+      keepaliveRef.current = null;
+    };
+  }, []);
 
   // Subscribe to NTP clock & socket connection stats
   useEffect(() => subscribeClockStats(setClockStats), []);
@@ -157,6 +175,16 @@ export function useRoomSync({
     return Math.max(0, pb.anchorPosition + elapsedSec);
   }, []);
 
+  const reportDurationIfNeeded = useCallback(
+    (targetVideoId: string | null, dur: number) => {
+      if (!targetVideoId || !Number.isFinite(dur) || dur <= 3) return;
+      if (reportedDurationForRef.current === targetVideoId) return;
+      reportedDurationForRef.current = targetVideoId;
+      socket.emit('track:duration', { roomId, videoId: targetVideoId, duration: Math.round(dur) });
+    },
+    [roomId]
+  );
+
   const stopHtmlAudio = useCallback(() => {
     const audio = audioRef.current;
     if (!audio) return;
@@ -168,17 +196,6 @@ export function useRoomSync({
   const stopYouTubeEngine = useCallback(() => {
     ytControllerRef.current?.stop();
   }, []);
-
-  const emitTrackEnded = useCallback(() => {
-    const pb = playbackRef.current;
-    if (pb.currentVideoId && pb.status === 'playing') {
-      socket.emit('track:ended', {
-        roomId,
-        videoId: pb.currentVideoId,
-        playbackVersion: pb.playbackVersion,
-      });
-    }
-  }, [roomId]);
 
   const safePlayHtmlAudio = useCallback((audio: HTMLAudioElement) => {
     audio
@@ -197,6 +214,54 @@ export function useRoomSync({
   }, []);
 
   /**
+   * Zero-Gap Mobile Background Handoff:
+   * Called synchronously inside `ended` so mobile OSes (iOS Safari / Android Chrome)
+   * never see an audio session drop while waiting for a Socket.IO round-trip.
+   */
+  const handleTrackNaturallyEnded = useCallback(() => {
+    const pb = playbackRef.current;
+    if (!pb.currentVideoId || pb.status !== 'playing') return;
+
+    const endedVideoId = pb.currentVideoId;
+    const endedVersion = pb.playbackVersion;
+
+    // Determine next track locally from pre-resolved queue[0] or track loop
+    const nextTrack =
+      loopModeRef.current === 'track'
+        ? pb.currentTrack
+        : queueRef.current.find((t) => Boolean(t.videoId)) || null;
+
+    if (nextTrack?.videoId) {
+      // Hold OS Audio Session open with silent keepalive across the handoff
+      keepaliveRef.current?.hold(4500);
+      optimisticNextVideoIdRef.current = nextTrack.videoId;
+      loadedVideoIdRef.current = nextTrack.videoId;
+      failedEnginesRef.current.clear();
+      setVideoId(nextTrack.videoId);
+      setCurrentTrack(nextTrack);
+      setProgress(0);
+      setDuration(nextTrack.duration || 0);
+
+      // Synchronously start next track right inside the `ended` callback!
+      if (activeEngineRef.current === 'audio' && audioRef.current) {
+        audioRef.current.playbackRate = 1.0;
+        audioRef.current.src = `${BACKEND_URL}/api/stream/${nextTrack.videoId}`;
+        audioRef.current.load();
+        safePlayHtmlAudio(audioRef.current);
+      } else if (ytControllerRef.current) {
+        ytControllerRef.current.loadVideo(nextTrack.videoId, 0, true);
+      }
+    }
+
+    // Notify server so room state advances & broadcasts canonical sync:state to all peers
+    socket.emit('track:ended', {
+      roomId,
+      videoId: endedVideoId,
+      playbackVersion: endedVersion,
+    });
+  }, [roomId, safePlayHtmlAudio]);
+
+  /**
    * Ensure the YouTube IFrame Audio Engine is lazily initialized when needed.
    */
   const ensureYouTubeController = useCallback((): YouTubeAudioController | null => {
@@ -211,12 +276,16 @@ export function useRoomSync({
       },
       onPlaying: () => {
         if (activeEngineRef.current !== 'youtube') return;
+        keepaliveRef.current?.release();
         setIsPlaying(true);
         setIsBuffering(false);
         setAutoplayBlocked(false);
         setAudioError(null);
         const dur = ctrl.getDuration();
-        if (dur > 0) setDuration(dur);
+        if (dur > 0) {
+          setDuration(dur);
+          reportDurationIfNeeded(loadedVideoIdRef.current, dur);
+        }
         if ('mediaSession' in navigator) {
           navigator.mediaSession.playbackState = 'playing';
         }
@@ -236,7 +305,7 @@ export function useRoomSync({
       onEnded: () => {
         if (activeEngineRef.current !== 'youtube') return;
         setIsPlaying(false);
-        emitTrackEnded();
+        handleTrackNaturallyEnded();
       },
       onAutoplayBlocked: () => {
         if (activeEngineRef.current !== 'youtube') return;
@@ -253,7 +322,6 @@ export function useRoomSync({
         console.warn(`[Sync] YouTube engine error ${code} for ${activeId}`);
         failedEnginesRef.current.add('youtube');
 
-        // If backend direct proxy is available and not yet tried, fail over to HTML5 <audio>
         if (directStreamAvailableRef.current && !failedEnginesRef.current.has('audio') && audioRef.current) {
           activeEngineRef.current = 'audio';
           ctrl.stop();
@@ -287,9 +355,8 @@ export function useRoomSync({
     ctrl.setMuted(isMutedRef.current);
     ytControllerRef.current = ctrl;
     return ctrl;
-  }, [emitTrackEnded, roomId]);
+  }, [handleTrackNaturallyEnded, reportDurationIfNeeded, roomId]);
 
-  // Clean up YouTube player on unmount
   useEffect(() => {
     return () => {
       ytControllerRef.current?.destroy();
@@ -321,10 +388,13 @@ export function useRoomSync({
           audio.playbackRate = 1.0;
           audio.src = `${BACKEND_URL}/api/stream/${targetVideoId}`;
           audio.load();
+          if (pb.status === 'playing') {
+            safePlayHtmlAudio(audio);
+          }
         }
       }
     },
-    [ensureYouTubeController, getExpectedPosition, stopHtmlAudio, stopYouTubeEngine]
+    [ensureYouTubeController, getExpectedPosition, safePlayHtmlAudio, stopHtmlAudio, stopYouTubeEngine]
   );
 
   /**
@@ -347,9 +417,10 @@ export function useRoomSync({
         if (!yt) return;
 
         if (pb.status === 'paused') {
+          keepaliveRef.current?.release();
           yt.pause();
           const target = Math.max(0, pb.anchorPosition);
-          if (forceSeek || Math.abs(yt.getCurrentTime() - target) > 0.35) {
+          if (forceSeek || Math.abs(yt.getCurrentTime() - target) > 0.5) {
             yt.seekTo(target);
           }
           setProgress(target);
@@ -363,7 +434,8 @@ export function useRoomSync({
           const currentPb = playbackRef.current;
           if (currentPb.status !== 'playing' || !currentPb.currentVideoId) return;
           const target = getExpectedPosition();
-          if (forceSeek || Math.abs(yt.getCurrentTime() - target) > 0.45) {
+          const cur = yt.getCurrentTime();
+          if (forceSeek || Math.abs(cur - target) > 0.75) {
             yt.seekTo(target);
           }
           setProgress(target);
@@ -385,11 +457,12 @@ export function useRoomSync({
       if (!audio) return;
 
       if (pb.status === 'paused') {
+        keepaliveRef.current?.release();
         audio.playbackRate = 1.0;
         if (!audio.paused) audio.pause();
         if (audio.readyState >= 1) {
           const target = Math.max(0, pb.anchorPosition);
-          if (forceSeek || Math.abs(audio.currentTime - target) > 0.15) {
+          if (forceSeek || Math.abs(audio.currentTime - target) > 0.2) {
             try {
               audio.currentTime = target;
             } catch {
@@ -415,7 +488,7 @@ export function useRoomSync({
               ? Math.min(target, Math.max(0, audio.duration - 0.25))
               : target;
 
-          if (forceSeek || Math.abs(audio.currentTime - clampedTarget) > 0.22) {
+          if (forceSeek || Math.abs(audio.currentTime - clampedTarget) > 0.35) {
             try {
               audio.currentTime = clampedTarget;
             } catch {
@@ -450,11 +523,23 @@ export function useRoomSync({
    */
   const applySyncState = useCallback(
     (sync: SyncStatePayload, isInitialHydration = false) => {
-      if (!isInitialHydration && sync.playbackVersion < playbackRef.current.playbackVersion) {
+      const prevPb = playbackRef.current;
+      if (!isInitialHydration && sync.playbackVersion < prevPb.playbackVersion) {
         return;
       }
 
       const prevVideoId = loadedVideoIdRef.current;
+      const isSameVersionAndTrack =
+        sync.currentVideoId === prevVideoId &&
+        sync.playbackVersion === prevPb.playbackVersion &&
+        sync.status === prevPb.status;
+
+      // Guard: never re-seek or stutter if we're already playing this exact playbackVersion!
+      if (isSameVersionAndTrack && prevVideoId) {
+        setCurrentTrack(sync.currentTrack);
+        return;
+      }
+
       playbackRef.current = sync;
       setRoomStatus(sync.status);
       setVideoId(sync.currentVideoId);
@@ -462,7 +547,9 @@ export function useRoomSync({
 
       if (!sync.currentVideoId) {
         if (startTimerRef.current) clearTimeout(startTimerRef.current);
+        keepaliveRef.current?.release();
         loadedVideoIdRef.current = null;
+        optimisticNextVideoIdRef.current = null;
         failedEnginesRef.current.clear();
         stopHtmlAudio();
         stopYouTubeEngine();
@@ -476,9 +563,23 @@ export function useRoomSync({
         return;
       }
 
+      // If our synchronous zero-gap onended handoff ALREADY started this exact next track,
+      // simply confirm it without reloading or interrupting playback!
+      if (optimisticNextVideoIdRef.current && sync.currentVideoId === optimisticNextVideoIdRef.current) {
+        optimisticNextVideoIdRef.current = null;
+        if (sync.currentTrack?.duration) setDuration(sync.currentTrack.duration);
+        return;
+      }
+      optimisticNextVideoIdRef.current = null;
+
       if (sync.currentVideoId !== prevVideoId) {
         if (startTimerRef.current) clearTimeout(startTimerRef.current);
+        // Keep background audio session alive during track switch
+        if (prevVideoId && sync.status === 'playing') {
+          keepaliveRef.current?.hold(4000);
+        }
         loadedVideoIdRef.current = sync.currentVideoId;
+        reportedDurationForRef.current = null;
         failedEnginesRef.current.clear();
         setAudioError(null);
         setAutoplayBlocked(false);
@@ -489,13 +590,14 @@ export function useRoomSync({
         const preferredEngine: AudioEngine = directStreamAvailableRef.current ? 'audio' : 'youtube';
         loadTrackInEngine(sync.currentVideoId, preferredEngine);
       } else {
+        // Explicit play / pause / seek on the same track
         alignPlaybackToState(true);
       }
     },
     [alignPlaybackToState, getExpectedPosition, loadTrackInEngine, stopHtmlAudio, stopYouTubeEngine]
   );
 
-  // HTML5 <audio> lifecycle listeners (registered ONCE cleanly)
+  // HTML5 <audio> lifecycle listeners
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
@@ -504,6 +606,7 @@ export function useRoomSync({
       if (activeEngineRef.current !== 'audio') return;
       if (Number.isFinite(audio.duration) && audio.duration > 0) {
         setDuration(audio.duration);
+        reportDurationIfNeeded(loadedVideoIdRef.current, audio.duration);
       }
       alignPlaybackToState(true);
     };
@@ -523,6 +626,7 @@ export function useRoomSync({
 
     const onPlaying = () => {
       if (activeEngineRef.current !== 'audio') return;
+      keepaliveRef.current?.release();
       setIsPlaying(true);
       setIsBuffering(false);
       setAutoplayBlocked(false);
@@ -550,7 +654,7 @@ export function useRoomSync({
     const onEnded = () => {
       if (activeEngineRef.current !== 'audio') return;
       setIsPlaying(false);
-      emitTrackEnded();
+      handleTrackNaturallyEnded();
     };
 
     const onError = () => {
@@ -560,13 +664,13 @@ export function useRoomSync({
 
       failedEnginesRef.current.add('audio');
 
-      // Instant seamless failover to YouTube IFrame Audio Engine instead of buffering/skipping!
       if (!failedEnginesRef.current.has('youtube')) {
         console.warn(`[Sync] Direct stream failed for ${activeId} — switching to instant YouTube engine`);
         loadTrackInEngine(activeId, 'youtube');
         return;
       }
 
+      keepaliveRef.current?.release();
       setIsBuffering(false);
       setAudioError('Could not load audio stream');
       onToastRef.current('Audio failed to load — skipping to next track', 'error', 3500);
@@ -604,9 +708,16 @@ export function useRoomSync({
       audio.removeEventListener('ended', onEnded);
       audio.removeEventListener('error', onError);
     };
-  }, [roomId, alignPlaybackToState, autoplayBlocked, emitTrackEnded, loadTrackInEngine]);
+  }, [
+    roomId,
+    alignPlaybackToState,
+    autoplayBlocked,
+    handleTrackNaturallyEnded,
+    loadTrackInEngine,
+    reportDurationIfNeeded,
+  ]);
 
-  // Smooth UI progress ticker (250ms) + continuous drift correction (every 1.5s) across BOTH engines
+  // Smooth UI progress ticker (250ms) + jitter-free bounded drift protection (every 2s)
   useEffect(() => {
     let tickCount = 0;
 
@@ -627,19 +738,36 @@ export function useRoomSync({
 
         if (!isUserSeekingRef.current) {
           setProgress(currentTime);
-          if (dur > 0) setDuration(dur);
+          if (dur > 0) {
+            setDuration(dur);
+            reportDurationIfNeeded(pb.currentVideoId, dur);
+          }
           if (bufEnd > 0) setBufferedEnd(bufEnd);
         }
 
         tickCount += 1;
-        if (tickCount % 6 === 0 && pb.status === 'playing' && state === 1 && !isUserSeekingRef.current) {
+        // Update lock-screen position bar every ~2s
+        if (tickCount % 8 === 0 && dur > 0 && 'mediaSession' in navigator && 'setPositionState' in navigator.mediaSession) {
+          try {
+            navigator.mediaSession.setPositionState({
+              duration: dur,
+              playbackRate: 1,
+              position: Math.min(dur, Math.max(0, currentTime)),
+            });
+          } catch {
+            // ignore
+          }
+        }
+
+        // Jitter-free drift cap: only hard-seek YouTube if drift exceeds 2.5s
+        // (hard sync always runs cleanly on track start/end and explicit seeks)
+        if (tickCount % 8 === 0 && pb.status === 'playing' && state === 1 && !isUserSeekingRef.current) {
           const expected = getExpectedPosition();
-          const drift = currentTime - expected;
-          const absDrift = Math.abs(drift);
+          const absDrift = Math.abs(currentTime - expected);
           setDriftMs(Math.round(absDrift * 1000));
 
-          if (absDrift > 0.85) {
-            const clamped = dur > 0 ? Math.min(expected, Math.max(0, dur - 0.4)) : expected;
+          if (absDrift > 2.5) {
+            const clamped = dur > 0 ? Math.min(expected, Math.max(0, dur - 0.5)) : expected;
             yt.seekTo(clamped);
           }
         }
@@ -662,7 +790,29 @@ export function useRoomSync({
 
       tickCount += 1;
       if (
-        tickCount % 6 === 0 &&
+        tickCount % 8 === 0 &&
+        Number.isFinite(audio.duration) &&
+        audio.duration > 0 &&
+        'mediaSession' in navigator &&
+        'setPositionState' in navigator.mediaSession
+      ) {
+        try {
+          navigator.mediaSession.setPositionState({
+            duration: audio.duration,
+            playbackRate: audio.playbackRate || 1,
+            position: Math.min(audio.duration, Math.max(0, audio.currentTime || 0)),
+          });
+        } catch {
+          // ignore
+        }
+      }
+
+      // Jitter-free drift cap on native <audio>:
+      // < 350ms -> untouched (0 jitter)
+      // 350ms - 2.5s -> imperceptible 1.5% speed glide
+      // > 2.5s -> clean snap (e.g. phone woke from sleep)
+      if (
+        tickCount % 8 === 0 &&
         pb.status === 'playing' &&
         !audio.paused &&
         !audio.seeking &&
@@ -674,10 +824,10 @@ export function useRoomSync({
         const absDrift = Math.abs(drift);
         setDriftMs(Math.round(absDrift * 1000));
 
-        if (absDrift < 0.08) {
+        if (absDrift < 0.35) {
           if (audio.playbackRate !== 1.0) audio.playbackRate = 1.0;
-        } else if (absDrift <= 0.65) {
-          audio.playbackRate = drift > 0 ? 0.97 : 1.03;
+        } else if (absDrift <= 2.5) {
+          audio.playbackRate = drift > 0 ? 0.985 : 1.015;
         } else {
           audio.playbackRate = 1.0;
           const clamped =
@@ -694,21 +844,22 @@ export function useRoomSync({
     }, 250);
 
     return () => clearInterval(timer);
-  }, [getExpectedPosition]);
+  }, [getExpectedPosition, reportDurationIfNeeded]);
 
-  // Re-sync cleanly when returning from background tab / phone lock screen
+  // Catch up cleanly when returning from phone lock screen / background tab
   useEffect(() => {
     const onVisibility = () => {
-      if (!document.hidden && playbackRef.current.currentVideoId) {
+      if (!document.hidden) {
         runClockBurst(3);
-        alignPlaybackToState(true);
+        // Ask server for canonical room state in case server auto-advanced tracks while tab slept
+        socket.emit('request_sync', { roomId });
       }
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, [alignPlaybackToState]);
+  }, [roomId]);
 
-  // Socket room lifecycle
+  // Socket room lifecycle (granular listeners prevent join/leave/settings from jittering audio!)
   useEffect(() => {
     if (!roomId || !identity) return;
 
@@ -754,6 +905,25 @@ export function useRoomSync({
       );
     };
 
+    const handleUsersUpdated = (updatedUsers: RoomUser[]) => {
+      const list = updatedUsers || [];
+      setUsers(list);
+      const me = list.find((u) => u.id === identity.id || u.socketId === socket.id);
+      if (me) setIsHost(Boolean(me.isHost));
+    };
+
+    const handleSettingsUpdated = (settings: {
+      allowGuestControl?: boolean;
+      loopMode?: LoopMode;
+      isShuffle?: boolean;
+    }) => {
+      if (typeof settings.allowGuestControl === 'boolean') {
+        setAllowGuestControl(settings.allowGuestControl);
+      }
+      if (settings.loopMode) setLoopMode(settings.loopMode);
+      if (typeof settings.isShuffle === 'boolean') setIsShuffle(settings.isShuffle);
+    };
+
     const handleSyncState = (sync: SyncStatePayload) => {
       applySyncState(sync, false);
     };
@@ -781,6 +951,8 @@ export function useRoomSync({
     socket.on('connect', handleConnect);
     socket.on('role_assigned', handleRoleAssigned);
     socket.on('room_state', handleRoomState);
+    socket.on('users_updated', handleUsersUpdated);
+    socket.on('room_settings_updated', handleSettingsUpdated);
     socket.on('sync:state', handleSyncState);
     socket.on('queue_updated', handleQueueUpdated);
     socket.on('history_updated', handleHistoryUpdated);
@@ -796,6 +968,8 @@ export function useRoomSync({
       socket.off('connect', handleConnect);
       socket.off('role_assigned', handleRoleAssigned);
       socket.off('room_state', handleRoomState);
+      socket.off('users_updated', handleUsersUpdated);
+      socket.off('room_settings_updated', handleSettingsUpdated);
       socket.off('sync:state', handleSyncState);
       socket.off('queue_updated', handleQueueUpdated);
       socket.off('history_updated', handleHistoryUpdated);
@@ -815,9 +989,11 @@ export function useRoomSync({
 
   // --- Room Control Actions ---
   const togglePlay = useCallback(() => {
+    // Prime silent transition keepalive inside user gesture for iOS Safari background transitions
+    keepaliveRef.current?.prime();
+
     if (!playbackRef.current.currentVideoId) return;
 
-    // If autoplay was blocked locally while room is playing, tap unlocks audio directly
     if (autoplayBlocked && playbackRef.current.status === 'playing') {
       const target = getExpectedPosition();
       setAutoplayBlocked(false);
@@ -854,6 +1030,7 @@ export function useRoomSync({
   }, [roomId, autoplayBlocked, ensureYouTubeController, getCurrentPlaybackTime, getExpectedPosition, safePlayHtmlAudio]);
 
   const unlockAudio = useCallback(() => {
+    keepaliveRef.current?.prime();
     const target = getExpectedPosition();
     setAutoplayBlocked(false);
     if (activeEngineRef.current === 'youtube') {
@@ -877,9 +1054,11 @@ export function useRoomSync({
 
   const forceResync = useCallback(() => {
     runClockBurst(5);
+    // Force explicit re-alignment on manual resync click
+    alignPlaybackToState(true);
     socket.emit('request_sync', { roomId });
     onToastRef.current('Resynced with room clock', 'info', 2000);
-  }, [roomId]);
+  }, [roomId, alignPlaybackToState]);
 
   const seekTo = useCallback(
     (seconds: number) => {
@@ -902,17 +1081,20 @@ export function useRoomSync({
 
   const playNext = useCallback(() => {
     if (!canControlRef.current) return;
+    keepaliveRef.current?.prime();
     socket.emit('host:play_next', { roomId });
   }, [roomId]);
 
   const playPrevious = useCallback(() => {
     if (!canControlRef.current || historyRef.current.length === 0) return;
+    keepaliveRef.current?.prime();
     socket.emit('host:play_previous', { roomId });
   }, [roomId]);
 
   const playTrack = useCallback(
     (track: Track) => {
       if (!canControlRef.current) return;
+      keepaliveRef.current?.prime();
       socket.emit('host:play_track', { roomId, track, timestamp: 0 });
     },
     [roomId]
@@ -921,6 +1103,7 @@ export function useRoomSync({
   const addToQueue = useCallback(
     (item: Track, playNextFlag = false) => {
       if (!canControlRef.current) return;
+      keepaliveRef.current?.prime();
       socket.emit('host:queue_add', { roomId, item, playNext: playNextFlag });
     },
     [roomId]
@@ -929,6 +1112,7 @@ export function useRoomSync({
   const addBulkToQueue = useCallback(
     (items: Track[]) => {
       if (!canControlRef.current || items.length === 0) return;
+      keepaliveRef.current?.prime();
       socket.emit('host:queue_add_bulk', { roomId, items });
     },
     [roomId]
@@ -989,6 +1173,7 @@ export function useRoomSync({
   );
 
   const leaveRoom = useCallback(() => {
+    keepaliveRef.current?.release();
     stopHtmlAudio();
     stopYouTubeEngine();
     socket.emit('leave_room', { roomId });
@@ -996,6 +1181,7 @@ export function useRoomSync({
 
   const deleteRoom = useCallback(() => {
     if (!isHostRef.current) return;
+    keepaliveRef.current?.release();
     stopHtmlAudio();
     stopYouTubeEngine();
     socket.emit('host:delete_room', { roomId });
@@ -1008,7 +1194,7 @@ export function useRoomSync({
     [roomId]
   );
 
-  // Sync OS lock-screen / MediaSession metadata & hardware keys
+  // Sync OS lock-screen / MediaSession metadata & hardware keys (play/pause/prev/next/seekto)
   useEffect(() => {
     if (currentTrack) {
       document.title = `${currentTrack.title} · Sangeetkar`;
@@ -1017,6 +1203,7 @@ export function useRoomSync({
         navigator.mediaSession.metadata = new MediaMetadata({
           title: currentTrack.title,
           artist: currentTrack.author || 'Sangeetkar',
+          album: `Room ${roomId.toUpperCase()}`,
           artwork: vid
             ? [
                 { src: `https://img.youtube.com/vi/${vid}/hqdefault.jpg`, sizes: '480x360', type: 'image/jpeg' },
@@ -1028,11 +1215,20 @@ export function useRoomSync({
         navigator.mediaSession.setActionHandler('pause', togglePlay);
         navigator.mediaSession.setActionHandler('previoustrack', playPrevious);
         navigator.mediaSession.setActionHandler('nexttrack', playNext);
+        try {
+          navigator.mediaSession.setActionHandler('seekto', (details) => {
+            if (typeof details.seekTime === 'number') {
+              seekTo(details.seekTime);
+            }
+          });
+        } catch {
+          // Older browsers may not support seekto
+        }
       }
     } else {
       document.title = `Room ${roomId.toUpperCase()} · Sangeetkar`;
     }
-  }, [currentTrack, roomId, togglePlay, playPrevious, playNext]);
+  }, [currentTrack, roomId, togglePlay, playPrevious, playNext, seekTo]);
 
   return {
     audioRef,

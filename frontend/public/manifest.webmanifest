@@ -1,0 +1,18 @@
+{
+  "name": "Sangeetkar",
+  "short_name": "Sangeetkar",
+  "description": "Free, ad-free synchronized listening rooms. Share a link and listen together in real time.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#07070b",
+  "theme_color": "#07070b",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

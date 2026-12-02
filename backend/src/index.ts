@@ -55,10 +55,19 @@ app.use(cookieParser());
 
 const roomManager = new RoomManager();
 const socketRoomMap = new Map<string, string>();
+const roomAutoAdvanceTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 // Bounded caches to keep search & realtime autocomplete ultra-fast on free tier
 const searchCache = new Map<string, { results: any[]; expiresAt: number }>();
 const suggestCache = new Map<string, { suggestions: string[]; expiresAt: number }>();
+
+function clearAutoAdvance(roomId: string) {
+  const existing = roomAutoAdvanceTimers.get(roomId);
+  if (existing) {
+    clearTimeout(existing);
+    roomAutoAdvanceTimers.delete(roomId);
+  }
+}
 
 async function ensureResolved(track: QueueItem): Promise<QueueItem> {
   if (track && !track.videoId) {
@@ -69,9 +78,11 @@ async function ensureResolved(track: QueueItem): Promise<QueueItem> {
 }
 
 /**
- * Resolve & pre-warm the next queued track in the background so track transitions are instant.
+ * Eagerly resolve the next queued track's videoId (and pre-warm direct stream if enabled),
+ * then broadcast the resolved queue item so mobile clients already know queue[0].videoId
+ * locally before the current song finishes.
  */
-function prewarmNextInQueue(room: Room) {
+function prewarmNextInQueue(room: Room, roomId?: string) {
   const next = room.queue[0];
   if (!next) return;
 
@@ -80,7 +91,12 @@ function prewarmNextInQueue(room: Room) {
   } else {
     ensureResolved(next)
       .then((resolved) => {
-        if (resolved.videoId) prewarmVideo(resolved.videoId);
+        if (resolved.videoId) {
+          prewarmVideo(resolved.videoId);
+          if (roomId) {
+            io.to(roomId).emit('queue_updated', room.queue);
+          }
+        }
       })
       .catch(() => {});
   }
@@ -480,10 +496,51 @@ const io = new Server(server, {
   pingTimeout: 10000,
 });
 
+function scheduleAutoAdvance(room: Room, roomId: string) {
+  clearAutoAdvance(roomId);
+  if (room.status !== 'playing' || !room.currentVideoId) return;
+
+  const trackDuration = room.currentTrack?.duration;
+  if (typeof trackDuration !== 'number' || !Number.isFinite(trackDuration) || trackDuration <= 3) {
+    return;
+  }
+
+  const currentPos = roomManager.getCurrentPosition(room);
+  const remainingSec = Math.max(0.5, trackDuration - currentPos);
+  // 1.5s grace period lets an active client's exact ended event fire first;
+  // if every listener's phone is locked/backgrounded, the server advances automatically.
+  const delayMs = Math.round(remainingSec * 1000) + 1500;
+  const expectedVersion = room.playbackVersion;
+  const expectedVideoId = room.currentVideoId;
+
+  const timer = setTimeout(() => {
+    roomAutoAdvanceTimers.delete(roomId);
+    const liveRoom = roomManager.getRoom(roomId);
+    if (
+      !liveRoom ||
+      liveRoom.status !== 'playing' ||
+      liveRoom.playbackVersion !== expectedVersion ||
+      liveRoom.currentVideoId !== expectedVideoId
+    ) {
+      return;
+    }
+    liveRoom.playbackVersion += 1;
+    advanceToNextTrack(liveRoom, roomId).catch((err) => {
+      console.error(`[Room] Auto-advance failed for ${roomId}:`, err);
+    });
+  }, delayMs);
+
+  timer.unref?.();
+  roomAutoAdvanceTimers.set(roomId, timer);
+}
+
 async function advanceToNextTrack(room: Room, roomId: string) {
+  clearAutoAdvance(roomId);
+
   if (room.loopMode === 'track' && room.currentTrack && room.currentVideoId) {
     const sync = roomManager.setPlaying(room, { position: 0 });
     io.to(roomId).emit('sync:state', sync);
+    scheduleAutoAdvance(room, roomId);
     return;
   }
 
@@ -502,17 +559,14 @@ async function advanceToNextTrack(room: Room, roomId: string) {
   if (nextItem) {
     await ensureResolved(nextItem);
     if (!isValidVideoId(nextItem.videoId)) {
-      // Skip unresolvable track cleanly
       io.to(roomId).emit('queue_updated', room.queue);
       if (room.queue.length > 0) {
         return advanceToNextTrack(room, roomId);
       }
-      const sync = roomManager.setPaused(room, 0);
+      roomManager.setPaused(room, 0);
       room.currentVideoId = null;
       room.currentTrack = null;
       io.to(roomId).emit('sync:state', roomManager.toSyncPayload(room));
-      io.to(roomId).emit('room_state', roomManager.toClientState(room));
-      void sync;
       return;
     }
 
@@ -523,13 +577,14 @@ async function advanceToNextTrack(room: Room, roomId: string) {
     });
     io.to(roomId).emit('queue_updated', room.queue);
     io.to(roomId).emit('sync:state', sync);
-    prewarmNextInQueue(room);
+    scheduleAutoAdvance(room, roomId);
+    prewarmNextInQueue(room, roomId);
   } else {
     room.currentVideoId = null;
     room.currentTrack = null;
     roomManager.setPaused(room, 0);
     io.to(roomId).emit('queue_updated', []);
-    io.to(roomId).emit('room_state', roomManager.toClientState(room));
+    io.to(roomId).emit('sync:state', roomManager.toSyncPayload(room));
   }
 }
 
@@ -559,7 +614,7 @@ io.on('connection', (socket: Socket) => {
         const { room: prevRoom, removedUser } = roomManager.leaveRoom(prevRoomId, socket.id);
         socket.leave(prevRoomId);
         if (prevRoom) {
-          io.to(prevRoomId).emit('room_state', roomManager.toClientState(prevRoom));
+          io.to(prevRoomId).emit('users_updated', prevRoom.users);
           if (removedUser) {
             io.to(prevRoomId).emit('user:left', {
               username: removedUser.username,
@@ -615,18 +670,21 @@ io.on('connection', (socket: Socket) => {
       socket.join(roomId);
       socketRoomMap.set(socket.id, roomId);
 
+      // Hydrate ONLY the joining client with full playback state so existing listeners NEVER jitter!
       socket.emit('role_assigned', { isHost: result.user.isHost, userId: canonicalUserId });
-      io.to(roomId).emit('room_state', roomManager.toClientState(result.room));
+      socket.emit('room_state', roomManager.toClientState(result.room));
 
+      // Notify existing listeners only of the updated roster (zero audio disruption)
+      socket.to(roomId).emit('users_updated', result.room.users);
       socket.to(roomId).emit('user:joined', {
         id: result.user.id,
         username: result.user.username,
         avatar: result.user.avatar,
       });
 
-      // Prewarm current & next track so audio loads fast
+      // Prewarm current & next track so transitions stay instant
       if (result.room.currentVideoId) prewarmVideo(result.room.currentVideoId);
-      prewarmNextInQueue(result.room);
+      prewarmNextInQueue(result.room, roomId);
     }
   );
 
@@ -639,7 +697,7 @@ io.on('connection', (socket: Socket) => {
     });
     const room = roomManager.getRoom(roomId);
     if (updated && room) {
-      io.to(roomId).emit('room_state', roomManager.toClientState(room));
+      io.to(roomId).emit('users_updated', room.users);
     }
   });
 
@@ -659,7 +717,7 @@ io.on('connection', (socket: Socket) => {
     socketRoomMap.delete(socket.id);
 
     if (updatedRoom) {
-      io.to(roomId).emit('room_state', roomManager.toClientState(updatedRoom));
+      io.to(roomId).emit('users_updated', updatedRoom.users);
       if (removedUser) {
         io.to(roomId).emit('user:left', {
           username: removedUser.username,
@@ -685,6 +743,7 @@ io.on('connection', (socket: Socket) => {
 
     const sync = roomManager.setPlaying(room, { videoId, position });
     io.to(roomId).emit('sync:state', sync);
+    scheduleAutoAdvance(room, roomId);
   });
 
   socket.on('host:pause', (data: { roomId: string; timestamp?: number }) => {
@@ -697,6 +756,7 @@ io.on('connection', (socket: Socket) => {
         ? data.timestamp
         : undefined;
 
+    clearAutoAdvance(roomId);
     const sync = roomManager.setPaused(room, position);
     io.to(roomId).emit('sync:state', sync);
   });
@@ -709,6 +769,25 @@ io.on('connection', (socket: Socket) => {
 
     const sync = roomManager.setSeek(room, data.timestamp);
     io.to(roomId).emit('sync:state', sync);
+    if (room.status === 'playing') {
+      scheduleAutoAdvance(room, roomId);
+    }
+  });
+
+  // Clients report accurate duration discovered from player metadata (enables server auto-advance for oEmbed imports)
+  socket.on('track:duration', (data: { roomId: string; videoId: string; duration: number }) => {
+    const roomId = data?.roomId?.trim().toLowerCase();
+    const room = roomId ? roomManager.getRoom(roomId) : undefined;
+    if (!room || !room.currentTrack || room.currentVideoId !== data?.videoId) return;
+    const dur = Number(data.duration);
+    if (!Number.isFinite(dur) || dur <= 3 || dur > 43200) return;
+
+    if (!room.currentTrack.duration || Math.abs(room.currentTrack.duration - dur) > 2) {
+      room.currentTrack.duration = Math.round(dur);
+      if (room.status === 'playing') {
+        scheduleAutoAdvance(room, roomId);
+      }
+    }
   });
 
   /**
@@ -722,11 +801,9 @@ io.on('connection', (socket: Socket) => {
       const room = roomId ? roomManager.getRoom(roomId) : undefined;
       if (!room) return;
 
-      // Ensure sender is actually in this room
       const member = room.users.find((u) => u.socketId === socket.id);
       if (!member) return;
 
-      // Deduplicate: only advance if playbackVersion & videoId match the active playing track
       if (
         room.status !== 'playing' ||
         room.playbackVersion !== data.playbackVersion ||
@@ -735,7 +812,6 @@ io.on('connection', (socket: Socket) => {
         return;
       }
 
-      // Immediately bump playbackVersion before awaiting async resolution so concurrent events ignore
       room.playbackVersion += 1;
       await advanceToNextTrack(room, roomId);
     }
@@ -771,7 +847,8 @@ io.on('connection', (socket: Socket) => {
     io.to(roomId).emit('queue_updated', room.queue);
     io.to(roomId).emit('history_updated', room.history);
     io.to(roomId).emit('sync:state', sync);
-    prewarmNextInQueue(room);
+    scheduleAutoAdvance(room, roomId);
+    prewarmNextInQueue(room, roomId);
   });
 
   socket.on('host:play_track', async (data: { roomId: string; track: any; timestamp?: number }) => {
@@ -805,7 +882,8 @@ io.on('connection', (socket: Socket) => {
 
     io.to(roomId).emit('sync:state', sync);
     io.to(roomId).emit('history_updated', room.history);
-    prewarmNextInQueue(room);
+    scheduleAutoAdvance(room, roomId);
+    prewarmNextInQueue(room, roomId);
   });
 
   // --- Queue Controls ---
@@ -835,11 +913,12 @@ io.on('connection', (socket: Socket) => {
           position: 0,
         });
         io.to(roomId).emit('sync:state', sync);
+        scheduleAutoAdvance(room, roomId);
       }
     }
 
     io.to(roomId).emit('queue_updated', room.queue);
-    prewarmNextInQueue(room);
+    prewarmNextInQueue(room, roomId);
   });
 
   socket.on('host:queue_add_bulk', async (data: { roomId: string; items: any[] }) => {
@@ -864,13 +943,14 @@ io.on('connection', (socket: Socket) => {
           position: 0,
         });
         io.to(roomId).emit('sync:state', sync);
+        scheduleAutoAdvance(room, roomId);
       }
-      prewarmNextInQueue(room);
+      prewarmNextInQueue(room, roomId);
       return;
     }
 
     io.to(roomId).emit('queue_updated', room.queue);
-    prewarmNextInQueue(room);
+    prewarmNextInQueue(room, roomId);
   });
 
   socket.on('host:reorder_queue', (data: { roomId: string; newQueue: any[] }) => {
@@ -881,7 +961,7 @@ io.on('connection', (socket: Socket) => {
 
     room.queue = data.newQueue.map((it) => normalizeQueueItem(it));
     io.to(roomId).emit('queue_updated', room.queue);
-    prewarmNextInQueue(room);
+    prewarmNextInQueue(room, roomId);
   });
 
   socket.on('host:queue_clear', (data: { roomId: string }) => {
@@ -901,11 +981,11 @@ io.on('connection', (socket: Socket) => {
     if (data.index >= 0 && data.index < room.queue.length) {
       room.queue.splice(data.index, 1);
       io.to(roomId).emit('queue_updated', room.queue);
-      prewarmNextInQueue(room);
+      prewarmNextInQueue(room, roomId);
     }
   });
 
-  // --- Room Settings & Moderation ---
+  // --- Room Settings & Moderation (granular events — zero playback jitter!) ---
   socket.on('host:kick_user', (data: { roomId: string; targetSocketId: string }) => {
     const roomId = data?.roomId?.trim().toLowerCase();
     const room = roomId ? roomManager.getRoom(roomId) : undefined;
@@ -921,7 +1001,7 @@ io.on('connection', (socket: Socket) => {
       io.sockets.sockets.get(target.socketId)?.leave(roomId);
       socketRoomMap.delete(target.socketId);
     }
-    io.to(roomId).emit('room_state', roomManager.toClientState(room));
+    io.to(roomId).emit('users_updated', room.users);
   });
 
   socket.on('host:ban_user', (data: { roomId: string; targetSocketId: string }) => {
@@ -940,7 +1020,7 @@ io.on('connection', (socket: Socket) => {
       io.sockets.sockets.get(target.socketId)?.leave(roomId);
       socketRoomMap.delete(target.socketId);
     }
-    io.to(roomId).emit('room_state', roomManager.toClientState(room));
+    io.to(roomId).emit('users_updated', room.users);
   });
 
   socket.on('host:toggle_guest_control', (data: { roomId: string; allow: boolean }) => {
@@ -949,7 +1029,11 @@ io.on('connection', (socket: Socket) => {
     if (!room || !roomManager.isRoomHost(room, socket.id)) return;
 
     room.allowGuestControl = Boolean(data.allow);
-    io.to(roomId).emit('room_state', roomManager.toClientState(room));
+    io.to(roomId).emit('room_settings_updated', {
+      allowGuestControl: room.allowGuestControl,
+      loopMode: room.loopMode,
+      isShuffle: room.isShuffle,
+    });
   });
 
   socket.on('host:set_loop', (data: { roomId: string; mode: 'off' | 'track' | 'queue' }) => {
@@ -959,7 +1043,11 @@ io.on('connection', (socket: Socket) => {
 
     if (data.mode === 'off' || data.mode === 'track' || data.mode === 'queue') {
       room.loopMode = data.mode;
-      io.to(roomId).emit('room_state', roomManager.toClientState(room));
+      io.to(roomId).emit('room_settings_updated', {
+        allowGuestControl: room.allowGuestControl,
+        loopMode: room.loopMode,
+        isShuffle: room.isShuffle,
+      });
     }
   });
 
@@ -975,9 +1063,13 @@ io.on('connection', (socket: Socket) => {
         [room.queue[i], room.queue[j]] = [room.queue[j], room.queue[i]];
       }
       io.to(roomId).emit('queue_updated', room.queue);
-      prewarmNextInQueue(room);
+      prewarmNextInQueue(room, roomId);
     }
-    io.to(roomId).emit('room_state', roomManager.toClientState(room));
+    io.to(roomId).emit('room_settings_updated', {
+      allowGuestControl: room.allowGuestControl,
+      loopMode: room.loopMode,
+      isShuffle: room.isShuffle,
+    });
   });
 
   socket.on('leave_room', (data: { roomId: string }) => {
@@ -989,7 +1081,7 @@ io.on('connection', (socket: Socket) => {
     socket.leave(roomId);
 
     if (updatedRoom) {
-      io.to(roomId).emit('room_state', roomManager.toClientState(updatedRoom));
+      io.to(roomId).emit('users_updated', updatedRoom.users);
       if (removedUser) {
         io.to(roomId).emit('user:left', {
           username: removedUser.username,
@@ -1004,6 +1096,7 @@ io.on('connection', (socket: Socket) => {
     const room = roomId ? roomManager.getRoom(roomId) : undefined;
     if (!room || !roomManager.isRoomHost(room, socket.id)) return;
 
+    clearAutoAdvance(roomId);
     roomManager.deleteRoom(roomId);
     io.to(roomId).emit('force_disconnect', { reason: 'room_deleted' });
     io.in(roomId).socketsLeave(roomId);
