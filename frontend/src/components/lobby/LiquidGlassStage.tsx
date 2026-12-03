@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { CURATED_ARTWORKS } from '../../data/curatedArtworks';
 
-export type GlassSlabStyle = 'monolith' | 'capsule' | 'indigo' | 'recessed';
+export type GlassSlabStyle = 'crystal' | 'smoked' | 'recessed' | 'token';
 
 export interface GlassSlabRegistration {
   id: string;
@@ -24,13 +24,13 @@ interface LiquidGlassStageProps {
   onWebGLStatus?: (supported: boolean) => void;
 }
 
-const MAX_SLABS = 12;
+const MAX_SLABS = 8;
 
 const STYLE_TO_FLOAT: Record<GlassSlabStyle, number> = {
-  monolith: 0.0,
-  capsule: 1.0,
-  indigo: 2.0,
-  recessed: 3.0,
+  crystal: 0.0,
+  smoked: 1.0,
+  recessed: 2.0,
+  token: 3.0,
 };
 
 const FULLSCREEN_VERT = `#version 300 es
@@ -44,8 +44,7 @@ void main() {
 
 /**
  * Pass 0: Tileable 256x256 procedural layered Perlin/Simplex + Worley liquid
- * wave normal map & caustic crest field. Pre-baking into a compact FBO keeps
- * full-viewport glass refraction locked at 60fps across all desktop & laptop GPUs.
+ * wave normal map & caustic crest field for silky 60fps optical glass ripples.
  */
 const WAVE_NORMAL_FRAG = `#version 300 es
 precision highp float;
@@ -55,12 +54,8 @@ out vec4 fragColor;
 
 uniform float uTime;
 
-vec2 wrapMod(vec2 p, float period) {
-  return mod(p, period);
-}
-
 vec2 hash2Periodic(vec2 p, float period) {
-  p = wrapMod(p, period);
+  p = mod(p, period);
   p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
   return fract(sin(p) * 43758.5453123);
 }
@@ -88,19 +83,18 @@ float smoothWorleyPeriodic(vec2 p, float period, float t) {
     for (int i = -1; i <= 1; i++) {
       vec2 g = vec2(float(i), float(j));
       vec2 o = hash2Periodic(n + g, period);
-      o = 0.5 + 0.42 * sin(t * 0.55 + 6.2831853 * o);
+      o = 0.5 + 0.42 * sin(t * 0.52 + 6.2831853 * o);
       vec2 r = g + o - f;
-      float d = length(r);
-      res += exp(-4.8 * d);
+      res += exp(-4.8 * length(r));
     }
   }
   return -(1.0 / 4.8) * log(max(res, 1e-5));
 }
 
 float liquidHeight(vec2 uv, float t) {
-  float w1 = pnoisePeriodic(uv * 4.0 + vec2(t * 0.14, -t * 0.1), 4.0);
-  float w2 = pnoisePeriodic(uv * 8.0 + vec2(-t * 0.11, t * 0.16) + w1 * 0.35, 8.0);
-  float cell = smoothWorleyPeriodic(uv * 5.0 + vec2(t * 0.07, t * 0.05), 5.0, t);
+  float w1 = pnoisePeriodic(uv * 4.0 + vec2(t * 0.13, -t * 0.09), 4.0);
+  float w2 = pnoisePeriodic(uv * 8.0 + vec2(-t * 0.10, t * 0.15) + w1 * 0.32, 8.0);
+  float cell = smoothWorleyPeriodic(uv * 5.0 + vec2(t * 0.06, t * 0.05), 5.0, t);
   return w1 * 0.42 + w2 * 0.24 + (0.65 - cell) * 0.48;
 }
 
@@ -113,16 +107,18 @@ void main() {
 
   vec2 grad = vec2(hR - hL, hU - hD) / (2.0 * e) * 0.28;
   vec2 enc = clamp(grad * 0.5 + 0.5, 0.0, 1.0);
-  float caustic = clamp(length(grad) * 0.62, 0.0, 1.0);
+  float caustic = clamp(length(grad) * 0.65, 0.0, 1.0);
 
   fragColor = vec4(enc.x, enc.y, caustic, 1.0);
 }
 `;
 
 /**
- * Pass 1: Aspect-correct cover sampling, 16% overscale Ken Burns drift,
- * continuous curl-noise UV warping, organic fluid displacement cross-dissolve,
- * and adaptive exposure/saturation balancing.
+ * Pass 1: Zero-Jerk Persistent Dual-Slot Stage.
+ * Layer A and Layer B each retain independent monotonically running drift clocks,
+ * pan trajectories, and 18% overscale zoom. Crossfade interpolates uMix smoothly
+ * between 0.0 and 1.0 using cubic smoothstep + luminance weighting without ever
+ * swapping textures on an active slot or resetting any UV/time uniform.
  */
 const VEIL_FRAG = `#version 300 es
 precision highp float;
@@ -135,12 +131,15 @@ uniform sampler2D uTexB;
 uniform vec2 uImgSizeA;
 uniform vec2 uImgSizeB;
 uniform vec2 uViewport;
-uniform float uTime;
-uniform float uMix;
+uniform float uTimeA;
+uniform float uTimeB;
+uniform float uMix;         // 0.0 = Layer A, 1.0 = Layer B (settles cleanly at either end)
 uniform float uHasTexA;
 uniform float uHasTexB;
-uniform float uExposure;
-uniform float uSaturation;
+uniform float uExposureA;
+uniform float uExposureB;
+uniform float uSaturationA;
+uniform float uSaturationB;
 uniform vec3 uRimTint;
 
 vec2 hash22(vec2 p) {
@@ -159,28 +158,13 @@ float gnoise(vec2 p) {
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
-float fbm(vec2 p) {
-  float v = 0.0;
-  float amp = 0.52;
-  mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
-  for (int i = 0; i < 3; i++) {
-    v += amp * gnoise(p);
-    p = rot * p * 2.02 + vec2(13.7, 9.2);
-    amp *= 0.5;
-  }
-  return v;
+vec2 organicDrift(vec2 coord, float t, float seed) {
+  float nx = gnoise(coord * 1.45 + vec2(t * 0.022 + seed, -t * 0.017));
+  float ny = gnoise(coord * 1.45 + vec2(-t * 0.019, t * 0.024 + seed * 1.7));
+  return vec2(nx, ny) * 0.015;
 }
 
-vec2 curlNoise(vec2 p) {
-  float eps = 0.015;
-  float n1 = fbm(p + vec2(0.0, eps));
-  float n2 = fbm(p - vec2(0.0, eps));
-  float n3 = fbm(p + vec2(eps, 0.0));
-  float n4 = fbm(p - vec2(eps, 0.0));
-  return vec2(n1 - n2, -(n3 - n4)) / (2.0 * eps);
-}
-
-vec2 coverUv(vec2 uv, vec2 imgSize, vec2 viewSize, float phaseOffset) {
+vec2 coverUv(vec2 uv, vec2 imgSize, vec2 viewSize, float t, float seed, vec2 panDir) {
   float viewAspect = viewSize.x / max(viewSize.y, 1.0);
   float imgAspect = imgSize.x / max(imgSize.y, 1.0);
   vec2 centered = uv - 0.5;
@@ -191,63 +175,72 @@ vec2 coverUv(vec2 uv, vec2 imgSize, vec2 viewSize, float phaseOffset) {
     centered.x *= viewAspect / imgAspect;
   }
 
-  // Overscale by 15% to 18% during slow Ken Burns pan & zoom so outer edges stay cropped
-  float zoom = 1.165 + 0.018 * sin(uTime * 0.065 + phaseOffset);
+  // Permanent >= 17% overscale during slow Ken Burns pan & zoom so outer edges stay cropped
+  float zoom = 1.19 + 0.022 * sin(t * 0.052 + seed);
   centered /= zoom;
 
   vec2 pan = vec2(
-    sin(uTime * 0.042 + phaseOffset) * 0.024,
-    cos(uTime * 0.034 + phaseOffset * 1.4) * 0.020
+    sin(t * 0.034 + seed) * 0.026 * panDir.x,
+    cos(t * 0.028 + seed * 1.37) * 0.022 * panDir.y
   );
 
-  return clamp(centered + 0.5 + pan, 0.02, 0.98);
+  return clamp(centered + 0.5 + pan, 0.025, 0.975);
+}
+
+vec3 gradeSlot(vec3 col, float exposure, float saturation) {
+  float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+  vec3 vib = mix(vec3(luma), col, saturation);
+  // Controlled highlight roll-off so luminous veins stay silky and saturated
+  vib *= exposure;
+  return vib / (1.0 + vib * 0.18);
 }
 
 vec3 fallbackField(vec2 uv, vec3 tint) {
-  vec2 p = uv - 0.5;
-  float r = length(p);
-  vec3 c1 = tint * 0.55;
-  vec3 c2 = vec3(0.08, 0.07, 0.14);
-  return mix(c1, c2, smoothstep(0.0, 0.85, r));
+  float r = length(uv - vec2(0.68, 0.52));
+  return mix(tint * 0.48, vec3(0.03, 0.032, 0.055), smoothstep(0.0, 0.85, r));
 }
 
 void main() {
   float aspect = uViewport.x / max(uViewport.y, 1.0);
   vec2 flowCoord = vec2((vUv.x - 0.5) * aspect, vUv.y - 0.5);
 
-  // Continuous slow curl-noise UV advection
-  vec2 curl = curlNoise(flowCoord * 1.35 + vec2(uTime * 0.028, -uTime * 0.022));
-  vec2 driftUv = vUv + curl * 0.018;
+  vec2 uvA = coverUv(
+    vUv + organicDrift(flowCoord, uTimeA, 0.4),
+    uImgSizeA,
+    uViewport,
+    uTimeA,
+    0.4,
+    vec2(1.0, 0.82)
+  );
+  vec2 uvB = coverUv(
+    vUv + organicDrift(flowCoord, uTimeB, 3.7),
+    uImgSizeB,
+    uViewport,
+    uTimeB,
+    3.7,
+    vec2(-0.88, 1.0)
+  );
 
-  // Fluid displacement cross-dissolve wave
-  float transWave = sin(clamp(uMix, 0.0, 1.0) * 3.14159265);
-  vec2 dissolveFlow = curlNoise(flowCoord * 2.15 + vec2(-uTime * 0.07, uTime * 0.055));
-  vec2 uvA = coverUv(driftUv + dissolveFlow * transWave * 0.048, uImgSizeA, uViewport, 0.0);
-  vec2 uvB = coverUv(driftUv - dissolveFlow * transWave * 0.048, uImgSizeB, uViewport, 2.3);
+  vec3 colA = uHasTexA > 0.5 ? gradeSlot(texture(uTexA, uvA).rgb, uExposureA, uSaturationA) : fallbackField(vUv, uRimTint);
+  vec3 colB = uHasTexB > 0.5 ? gradeSlot(texture(uTexB, uvB).rgb, uExposureB, uSaturationB) : colA;
 
-  vec3 colA = uHasTexA > 0.5 ? texture(uTexA, uvA).rgb : fallbackField(vUv, uRimTint);
-  vec3 colB = uHasTexB > 0.5 ? texture(uTexB, uvB).rgb : colA;
+  // Cubic smoothstep luminance-weighted blending with guaranteed clean 0.0 / 1.0 endpoints
+  float m = smoothstep(0.0, 1.0, clamp(uMix, 0.0, 1.0));
+  float lumaA = dot(colA, vec3(0.2126, 0.7152, 0.0722));
+  float lumaB = dot(colB, vec3(0.2126, 0.7152, 0.0722));
+  float midArch = sin(m * 3.14159265);
+  float lumaShift = (lumaB - lumaA) * 0.34 * midArch;
+  float blend = clamp(m + lumaShift, 0.0, 1.0);
+  if (uMix <= 0.0005) blend = 0.0;
+  if (uMix >= 0.9995) blend = 1.0;
 
-  // Organic FBM liquid dissolve mask
-  float maskNoise = fbm(flowCoord * 2.4 + vec2(uTime * 0.05, -uTime * 0.04)) * 0.5 + 0.5;
-  float edge = mix(-0.28, 1.28, uMix);
-  float dissolveMask = smoothstep(edge - 0.34, edge + 0.34, maskNoise + (uMix - 0.5) * 0.35);
-  float blendFactor = clamp(mix(uMix, 1.0 - dissolveMask, transWave * 0.85), 0.0, 1.0);
-  if (uMix <= 0.001) blendFactor = 0.0;
-  if (uMix >= 0.999) blendFactor = 1.0;
-
-  vec3 col = mix(colA, colB, blendFactor);
-
-  float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-  col = mix(vec3(luma), col, uSaturation);
-  col *= uExposure;
-
+  vec3 col = mix(colA, colB, blend);
   fragColor = vec4(max(col, 0.0), 1.0);
 }
 `;
 
 /**
- * Pass 2..4: Dual Kawase optical bokeh downsample (13-tap smooth optical kernel)
+ * Pass 2..4: Anamorphic Dual Kawase optical bokeh downsample
  */
 const KAWASE_DOWN_FRAG = `#version 300 es
 precision highp float;
@@ -257,7 +250,7 @@ out vec4 fragColor;
 
 uniform sampler2D uTex;
 uniform vec2 uTexelSize;
-uniform float uSpread;
+uniform vec2 uSpread;
 
 void main() {
   vec2 d = uTexelSize * uSpread;
@@ -289,7 +282,7 @@ void main() {
 `;
 
 /**
- * Pass 5..6: Dual Kawase tent-filter upsample for creamy bokeh veil
+ * Pass 5..6: Anamorphic Dual Kawase tent-filter upsample
  */
 const KAWASE_UP_FRAG = `#version 300 es
 precision highp float;
@@ -299,7 +292,7 @@ out vec4 fragColor;
 
 uniform sampler2D uTex;
 uniform vec2 uTexelSize;
-uniform float uSpread;
+uniform vec2 uSpread;
 
 void main() {
   vec2 d = uTexelSize * uSpread;
@@ -319,8 +312,10 @@ void main() {
 `;
 
 /**
- * Final Pass: Veiled artwork + radial depth falloff + ACES filmic tone-mapping
- * + 35mm organic grain + physically inspired synchronized WebGL liquid glass slabs.
+ * Final Pass: Darkroom tonal architecture + depth-graded anamorphic veiling +
+ * 35mm organic film grain + Two-Tier SDF-driven Optical Liquid Glass:
+ *   Tier 1 (crystal): Pure gallery crystal lens with strong Snell perimeter refraction
+ *   Tier 2 (smoked / recessed / token): Smoked obsidian optical glass for AAA legibility
  */
 const COMPOSITE_FRAG = `#version 300 es
 precision highp float;
@@ -328,15 +323,15 @@ precision highp float;
 in vec2 vUv;
 out vec4 fragColor;
 
-uniform sampler2D uBgTex;      // Deep dreamy optical Kawase bokeh veil
-uniform sampler2D uMidTex;     // Richer mid-bokeh source for molten lens clarity
+uniform sampler2D uBgTex;      // Deep dreamy anamorphic bokeh veil
+uniform sampler2D uMidTex;     // Luminous mid-focus painterly source for focal heart & refraction
 uniform sampler2D uWaveTex;    // 256x256 pre-baked Perlin + Worley wave normal & caustics
 uniform vec2 uResolution;      // Framebuffer pixels
 uniform vec2 uCssSize;         // CSS viewport pixels
 uniform float uDpr;
 uniform float uTime;
-uniform float uIntroCanvas;    // 0 -> 1 soft canvas entrance bloom
-uniform float uScrimBias;
+uniform float uIntroCanvas;    // 0 -> 1 darkroom bloom from deep obsidian black
+uniform vec2 uFocalUv;         // Screen UV of focal heart (synced to acoustic crystal lens)
 uniform vec3 uRimTint;
 
 uniform vec2 uPointer;         // Damped pointer in CSS pixels
@@ -351,7 +346,6 @@ uniform int uSlabCount;
 uniform vec4 uSlabRect[${MAX_SLABS}];   // cx, cy, halfW, halfH (CSS px)
 uniform vec4 uSlabStyle[${MAX_SLABS}];  // radius, styleType, hoverEnergy, opacity
 
-// Exact rounded rectangle SDF in CSS pixel space
 float sdRoundedBox(vec2 p, vec2 b, float r) {
   float rr = min(r, min(b.x, b.y));
   vec2 q = abs(p) - b + rr;
@@ -367,7 +361,6 @@ vec2 sdRoundedBoxNormal(vec2 p, vec2 b, float r) {
   return len > 1e-4 ? n / len : vec2(0.0, -1.0);
 }
 
-// Smooth ACES-inspired filmic tone mapping
 vec3 filmicToneMap(vec3 x) {
   const float a = 2.51;
   const float b = 0.03;
@@ -377,7 +370,6 @@ vec3 filmicToneMap(vec3 x) {
   return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
 }
 
-// Subtle animated 35mm organic film grain
 float filmGrain(vec2 fragCoord, float t) {
   float frame = floor(t * 24.0);
   vec2 p = fragCoord + vec2(frame * 17.3, frame * 31.7);
@@ -386,43 +378,50 @@ float filmGrain(vec2 fragCoord, float t) {
   return (n1 + n2) - 1.0;
 }
 
-vec3 sampleRefractedArt(vec2 uv, float clarityMix) {
+vec3 sampleDarkroomArt(vec2 uv, float clarityMix, float focalBoost) {
   vec2 cUv = clamp(uv, 0.002, 0.998);
   vec3 deepCol = texture(uBgTex, cUv).rgb;
   vec3 midCol = texture(uMidTex, cUv).rgb;
-  return mix(deepCol, midCol, clarityMix);
+  vec3 col = mix(deepCol, midCol, clarityMix);
+  return col * focalBoost;
 }
 
 void main() {
   vec2 uv = gl_FragCoord.xy / uResolution;
   vec2 cssPos = vec2(gl_FragCoord.x / uDpr, uCssSize.y - gl_FragCoord.y / uDpr);
+  float aspect = uCssSize.x / max(uCssSize.y, 1.0);
 
-  // Subtle radial depth falloff: creamy luminous heart, dreamy veiled periphery
-  vec2 radial = (uv - 0.5) * vec2(uCssSize.x / max(uCssSize.y, 1.0), 1.0);
-  float radDist = length(radial);
-  float depthMix = smoothstep(0.08, 0.85, radDist);
+  // Depth-graded focal field anchored to the sculptural crystal lens
+  vec2 fromFocal = (uv - uFocalUv) * vec2(aspect * 0.78, 1.0);
+  float focalDist = length(fromFocal);
+  float focalGlow = exp(-focalDist * focalDist * 2.15);
 
+  // Outer viewport radial distance for moody obsidian darkroom edge vignetting
+  vec2 fromCenter = (uv - vec2(0.54, 0.52)) * vec2(aspect * 0.74, 1.0);
+  float edgeDist = length(fromCenter);
+
+  // Depth-graded optical veiling: painterly clarity near focal heart, deep anamorphic bokeh outward
   vec3 midSample = texture(uMidTex, uv).rgb;
   vec3 deepSample = texture(uBgTex, uv).rgb;
-  vec3 bg = mix(midSample, deepSample, mix(0.58, 0.94, depthMix));
+  float veilMix = mix(0.88, 0.30, focalGlow);
+  vec3 bg = mix(midSample, deepSample, veilMix);
 
-  // Gentle gallery framing falloff + top/bottom atmospheric balance (never muddy grey)
-  float vignette = 1.0 - smoothstep(0.32, 1.22, radDist) * 0.28;
-  float verticalBalance = mix(0.92, 1.0, smoothstep(0.0, 0.34, uv.y) * smoothstep(1.0, 0.72, uv.y));
-  bg *= vignette * verticalBalance;
+  // Darkroom tonal architecture: luminous color veins at focal heart, quiet deep obsidian edges
+  float darkroomMask = mix(0.24, 1.08, focalGlow);
+  float outerVignette = 1.0 - smoothstep(0.32, 1.18, edgeDist) * 0.72;
+  // Quiet left-hero tonal pocket & lower console band so white typography pops effortlessly
+  float leftCalm = mix(0.74, 1.0, smoothstep(0.06, 0.62, uv.x));
+  float bottomCalm = mix(0.62, 1.0, smoothstep(0.0, 0.34, uv.y));
+  bg *= darkroomMask * outerVignette * leftCalm * bottomCalm;
 
-  // Soft adaptive luminance guard on full background so bright pastels stay poetic for white display type
-  float bgLuma = dot(bg, vec3(0.2126, 0.7152, 0.0722));
-  float bgCalm = mix(0.05, 0.24, smoothstep(0.34, 0.76, bgLuma)) + uScrimBias * 0.28;
-  bg = mix(bg, bg * 0.50 + vec3(0.024, 0.027, 0.044), clamp(bgCalm, 0.0, 0.46));
+  // Lift deep obsidian floor gently so darkroom shadows feel rich & velvety
+  vec3 obsidianFloor = vec3(0.018, 0.020, 0.032);
+  bg = max(bg, obsidianFloor * (0.65 + 0.35 * outerVignette));
 
-  // Entrance bloom
-  vec3 color = bg * mix(0.32, 1.0, uIntroCanvas);
+  // Entrance bloom gently out of deep black
+  vec3 color = mix(vec3(0.012, 0.013, 0.022), bg, uIntroCanvas);
 
-  // Pre-sample O(1) tiled liquid wave normal & caustic crest once per fragment
-  vec3 waveSampleLarge = texture(uWaveTex, cssPos * 0.00175).rgb;
-  vec3 waveSampleFine = texture(uWaveTex, cssPos * 0.0031).rgb;
-
+  // Evaluate Two-Tier SDF-driven Optical Liquid Glass slabs
   for (int i = 0; i < ${MAX_SLABS}; i++) {
     if (i >= uSlabCount) break;
 
@@ -437,163 +436,168 @@ void main() {
     float styleType = style.y;
     float hoverEnergy = style.z;
 
-    // Quick AABB cull including shadow halo margin
-    if (abs(p.x) > halfSize.x + 54.0 || abs(p.y) > halfSize.y + 54.0) continue;
+    // Fast AABB reject including shadow halo
+    if (abs(p.x) > halfSize.x + 56.0 || abs(p.y) > halfSize.y + 56.0) continue;
 
     float d = sdRoundedBox(p, halfSize, radius);
 
-    // 1. Soft optical ambient shadow outside the slab
+    bool isCrystal = styleType < 0.5;
+    bool isSmoked = styleType > 0.5 && styleType < 1.5;
+    bool isRecessed = styleType > 1.5 && styleType < 2.5;
+
+    // 1. Soft grounded gallery shadow outside the slab
     if (d > -1.0) {
-      float shadowSpread = styleType < 0.5 ? 46.0 : (styleType > 2.5 ? 10.0 : 20.0);
-      float shadowY = sdRoundedBox(p - vec2(0.0, styleType < 0.5 ? 14.0 : 5.0), halfSize, radius);
+      float shadowSpread = isCrystal ? 48.0 : (isSmoked ? 36.0 : (isRecessed ? 8.0 : 16.0));
+      float shadowY = sdRoundedBox(p - vec2(0.0, isCrystal ? 16.0 : (isSmoked ? 12.0 : 4.0)), halfSize, radius);
       float shadowAlpha = exp(-max(shadowY, 0.0) / max(shadowSpread * 0.34, 1.0));
-      float shadowStrength = styleType < 0.5 ? 0.34 : (styleType > 2.5 ? 0.06 : 0.22);
+      float shadowStrength = isCrystal ? 0.50 : (isSmoked ? 0.44 : (isRecessed ? 0.08 : 0.24));
       color *= 1.0 - shadowAlpha * shadowStrength * opacity * smoothstep(-1.0, 2.5, d);
     }
 
     if (d > 1.5) continue;
 
-    // 2. Interior & curved edge optical glass physics
+    // 2. Interior & perimeter bevel optical physics
     float insideMask = smoothstep(0.95, -0.85, d) * opacity;
     vec2 edgeNormal = sdRoundedBoxNormal(p, halfSize, radius);
 
-    bool isMonolith = styleType < 0.5;
-    bool isIndigo = styleType > 1.5 && styleType < 2.5;
-    bool isRecessed = styleType > 2.5;
-
-    float bevelWidth = isMonolith ? 32.0 : (isRecessed ? 11.0 : 14.0);
+    float bevelWidth = isCrystal ? 42.0 : (isSmoked ? 20.0 : (isRecessed ? 11.0 : 13.0));
     float edgeBand = smoothstep(-bevelWidth, 0.0, d);
-    float meniscusPower = isMonolith ? 1.8 : 1.6;
-    float meniscusSign = isRecessed ? -0.6 : 1.0;
-    vec2 meniscusNormal = edgeNormal * pow(edgeBand, meniscusPower) * meniscusSign * (isMonolith ? 1.15 : 0.85);
+    float meniscusPower = isCrystal ? 1.55 : 1.75;
+    float meniscusSign = isRecessed ? -0.55 : 1.0;
+    vec2 meniscusNormal = edgeNormal * pow(edgeBand, meniscusPower) * meniscusSign * (isCrystal ? 1.38 : (isSmoked ? 0.88 : 0.72));
 
-    // 3. Slow viscous Perlin + Worley internal ripples (O(1) lookup from wave normal FBO)
-    vec3 wSample = isMonolith ? waveSampleLarge : waveSampleFine;
+    // 3. O(1) wave normal lookup (only executed inside visible slabs)
+    float waveScale = isCrystal ? 0.0019 : 0.0028;
+    vec3 wSample = texture(uWaveTex, cssPos * waveScale).rgb;
     vec2 wNormal = (wSample.xy * 2.0 - 1.0) * 1.45;
-    float waveAmp = isMonolith ? 0.44 : (isRecessed ? 0.16 : 0.25);
-    vec2 viscousNormal = wNormal * waveAmp * (1.0 - edgeBand * 0.28);
+    float waveAmp = isCrystal ? 0.32 : (isSmoked ? 0.14 : 0.10);
+    vec2 viscousNormal = wNormal * waveAmp * (1.0 - edgeBand * 0.22);
 
-    // 4. Cursor-reactive damped liquid wake & shifting specular attraction
+    // 4. Cursor-reactive optical ripples & shifting highlight
     vec2 toPtr = cssPos - uPointer;
     float ptrDist = length(toPtr);
     vec2 ptrDir = ptrDist > 0.5 ? toPtr / ptrDist : vec2(0.0);
-    float ptrRadius = isMonolith ? 165.0 : 96.0;
+    float ptrRadius = isCrystal ? 165.0 : 115.0;
     float ptrFalloff = exp(-(ptrDist * ptrDist) / (ptrRadius * ptrRadius)) * uPointerActive;
     float ptrWave = sin(ptrDist * 0.055 - uTime * 3.8) * exp(-ptrDist * 0.012);
-    float ptrSpeed = clamp(length(uPointerVel) * 0.065, 0.0, 1.35);
+    float ptrSpeed = clamp(length(uPointerVel) * 0.07, 0.0, 1.4);
     vec2 pointerNormal =
-      ptrDir * (ptrFalloff * 0.36 + ptrWave * ptrSpeed * 0.2 * uPointerActive) +
+      ptrDir * (ptrFalloff * (isCrystal ? 0.42 : 0.22) + ptrWave * ptrSpeed * (isCrystal ? 0.24 : 0.12) * uPointerActive) +
       uPointerVel * 0.014 * ptrFalloff;
 
-    // 5. Entrance / atmosphere-shift expanding optical ripple
+    // 5. Entrance / tactile expanding optical ripple
     vec2 rippleNormal = vec2(0.0);
     if (uRippleStrength > 0.005 && uRippleAge < 2.8) {
       vec2 toRip = cssPos - uRippleOrigin;
       float rDist = length(toRip);
       vec2 rDir = rDist > 0.5 ? toRip / rDist : vec2(0.0);
-      float waveFront = uRippleAge * 360.0;
-      float ring = exp(-pow((rDist - waveFront) / 84.0, 2.0));
-      float osc = sin((rDist - waveFront) * 0.055);
-      float decay = exp(-uRippleAge * 1.6);
-      rippleNormal = rDir * osc * ring * decay * uRippleStrength * (isMonolith ? 0.68 : 0.38);
+      float waveFront = uRippleAge * 340.0;
+      float ring = exp(-pow((rDist - waveFront) / 78.0, 2.0));
+      float osc = sin((rDist - waveFront) * 0.058);
+      float decay = exp(-uRippleAge * 1.55);
+      rippleNormal = rDir * osc * ring * decay * uRippleStrength * (isCrystal ? 0.85 : 0.34);
     }
 
-    // Total surface refraction vector
     vec2 totalNormal = meniscusNormal + viscousNormal + pointerNormal + rippleNormal;
     float curvature = length(totalNormal);
 
-    // Optical refraction displacement in UV coordinates (note CSS +y -> UV -y)
-    float refractPx = isMonolith ? 38.0 : (isRecessed ? 15.0 : 22.0);
+    // Snell-inspired refraction displacement (strong perimeter bending on Tier 1 Crystal)
+    float refractPx = isCrystal ? 58.0 : (isSmoked ? 28.0 : (isRecessed ? 14.0 : 20.0));
     vec2 baseShift = vec2(totalNormal.x / uCssSize.x, -totalNormal.y / uCssSize.y) * refractPx;
 
-    // Delicate RGB prismatic chromatic dispersion strictly along curved rims & high-curvature crests
-    float dispZone = smoothstep(0.22, 1.0, curvature) + pow(edgeBand, 2.3) * 0.9;
-    float dispAmt = (isMonolith ? 0.19 : (isRecessed ? 0.085 : 0.16)) * dispZone;
+    // Subtle RGB chromatic dispersion concentrated strictly along curved edges & specular crests
+    float dispZone = pow(edgeBand, 2.0) * 1.15 + smoothstep(0.32, 1.15, curvature) * 0.65;
+    float dispAmt = (isCrystal ? 0.22 : (isSmoked ? 0.15 : 0.09)) * dispZone;
 
-    float clarityMix = isMonolith ? 0.68 : (isRecessed ? 0.45 : 0.74);
+    float clarityMix = isCrystal ? 0.86 : (isSmoked ? 0.62 : 0.48);
+    float artBoost = isCrystal ? mix(1.06, 1.24, pow(edgeBand, 1.4)) : 0.92;
+
     vec3 refracted;
-    refracted.r = sampleRefractedArt(uv + baseShift * (1.0 + dispAmt), clarityMix).r;
-    refracted.g = sampleRefractedArt(uv + baseShift, clarityMix).g;
-    refracted.b = sampleRefractedArt(uv + baseShift * (1.0 - dispAmt), clarityMix).b;
+    refracted.r = sampleDarkroomArt(uv + baseShift * (1.0 + dispAmt), clarityMix, artBoost).r;
+    refracted.g = sampleDarkroomArt(uv + baseShift, clarityMix, artBoost).g;
+    refracted.b = sampleDarkroomArt(uv + baseShift * (1.0 - dispAmt), clarityMix, artBoost).b;
 
-    // Gently elevate crystal clarity & vibrancy inside molten cast glass
+    // Vibrancy lift on refracted color currents
     float refLuma = dot(refracted, vec3(0.2126, 0.7152, 0.0722));
-    refracted = mix(vec3(refLuma), refracted, 1.2);
+    refracted = mix(vec3(refLuma), refracted, isCrystal ? 1.26 : 1.12);
 
-    // Subtle internal caustic ribbons catching bright artwork highlights
+    // Specular caustic ribbons catching saturated highlights inside crystal glass
     float causticCrest = pow(wSample.z, 2.0);
-    vec3 causticGlow = refracted * causticCrest * (isMonolith ? 0.28 : 0.18);
-    refracted += causticGlow * mix(vec3(1.0), uRimTint, 0.55);
+    refracted += refracted * causticCrest * (isCrystal ? 0.32 : 0.14) * mix(vec3(1.0), uRimTint, 0.5);
 
-    // Adaptive luminosity legibility scrim (never opaque fills or grey fog)
-    float scrim;
-    if (isMonolith) {
-      float localAdaptive = mix(0.16, 0.39, smoothstep(0.22, 0.72, refLuma));
-      scrim = clamp(localAdaptive + uScrimBias * 0.34, 0.16, 0.46);
-      scrim *= mix(1.0, 0.74, pow(edgeBand, 2.0));
-      refracted = mix(refracted, vec3(0.030, 0.033, 0.054), scrim);
-    } else if (isIndigo) {
-      // Optical Beer-Lambert indigo cast glass that inherits moving artwork light
-      vec3 indigoCore = vec3(0.345, 0.396, 0.949); // #5865F2
-      vec3 indigoAbsorb = mix(vec3(0.16, 0.19, 0.54), indigoCore, 0.48 + hoverEnergy * 0.2);
-      refracted = refracted * vec3(0.76, 0.80, 1.16) * 0.66 + indigoAbsorb * (0.44 + hoverEnergy * 0.12);
+    vec2 normLocal = p / max(halfSize, vec2(1.0));
+    float topSheen = smoothstep(0.25, -1.0, normLocal.y) * smoothstep(0.85, -0.85, normLocal.x);
+
+    // TWO-TIER OPTICAL MATERIAL CALIBRATION
+    if (isCrystal) {
+      // Tier 1: Pure Optical Crystal — crystal-clear flat interior, glossy refracted perimeter ribbons
+      float interiorDepth = mix(0.05, 0.16, smoothstep(0.45, 0.88, refLuma));
+      interiorDepth *= mix(1.0, 0.25, pow(edgeBand, 1.6));
+      refracted = mix(refracted, vec3(0.025, 0.028, 0.046), interiorDepth);
+      // Glossy subtle liquid lens highlight across top-left face
+      refracted += vec3(1.0, 0.99, 1.0) * topSheen * 0.075;
+      refracted += mix(vec3(1.0), uRimTint, 0.45) * ptrFalloff * 0.09;
+    } else if (isSmoked) {
+      // Tier 2: Smoked Obsidian Liquid Glass — rgba(8, 9, 14, 0.58..0.68) adaptive obsidian tint for AAA contrast
+      float obsidianAlpha = mix(0.58, 0.70, smoothstep(0.18, 0.65, refLuma));
+      // Keep curved outer 12px bevel slightly more translucent so refracted light glows along edges
+      obsidianAlpha *= mix(1.0, 0.76, pow(edgeBand, 2.2));
+      refracted = mix(refracted, vec3(0.031, 0.035, 0.055), obsidianAlpha);
+      refracted += vec3(1.0) * topSheen * 0.032;
+      refracted += mix(vec3(1.0), uRimTint, 0.4) * ptrFalloff * 0.04;
     } else if (isRecessed) {
-      // Concave recessed glass channel inside monolith
-      float localAdaptive = mix(0.24, 0.42, smoothstep(0.24, 0.72, refLuma));
-      refracted = mix(refracted, vec3(0.024, 0.027, 0.046), clamp(localAdaptive + uScrimBias * 0.24 - hoverEnergy * 0.06, 0.20, 0.46));
+      // Tier 2 Recessed Dark-Crystal Input Channel — crisp contrast for placeholder & typed code
+      float obsidianAlpha = mix(0.68, 0.76, smoothstep(0.18, 0.65, refLuma)) - hoverEnergy * 0.05;
+      refracted = mix(refracted, vec3(0.022, 0.025, 0.042), clamp(obsidianAlpha, 0.60, 0.78));
+      refracted += mix(vec3(1.0), uRimTint, 0.35) * hoverEnergy * 0.045;
     } else {
-      // Sculpted top-bar / chip / orb glass droplet
-      float localAdaptive = mix(0.16, 0.34, smoothstep(0.24, 0.74, refLuma));
-      refracted = mix(refracted, vec3(0.034, 0.038, 0.062), clamp(localAdaptive + uScrimBias * 0.26 - hoverEnergy * 0.07, 0.12, 0.40));
+      // Tier 2 Smoked Session Token Pill
+      float obsidianAlpha = mix(0.60, 0.70, smoothstep(0.18, 0.65, refLuma)) - hoverEnergy * 0.10;
+      refracted = mix(refracted, vec3(0.034, 0.038, 0.058), clamp(obsidianAlpha, 0.46, 0.72));
+      refracted += mix(vec3(1.0), uRimTint, 0.4) * (ptrFalloff * 0.06 + hoverEnergy * 0.065);
     }
 
-    // Soft internal top-left skylight sheen + cursor-reactive internal caustic highlight
-    vec2 normLocal = p / max(halfSize, vec2(1.0));
-    float topSheen = smoothstep(0.35, -1.0, normLocal.y) * smoothstep(0.8, -0.9, normLocal.x);
-    refracted += vec3(1.0, 0.99, 1.0) * topSheen * (isMonolith ? 0.055 : 0.075);
-    refracted += mix(vec3(1.0), uRimTint, 0.45) * ptrFalloff * (isMonolith ? 0.055 : 0.085);
+    // 6. Razor-thin 1px directional Fresnel glass rim + subtle inner top specular lip
+    float outerRim = smoothstep(-2.0, -0.5, d) * (1.0 - smoothstep(-0.35, 0.72, d));
+    float innerBevelGlow = smoothstep(-8.0, -0.9, d) * (1.0 - smoothstep(-0.5, 0.55, d));
 
-    // 6. Razor-thin 1px Fresnel specular bevel border with directional + pointer sheen
-    float outerRim = smoothstep(-2.1, -0.55, d) * (1.0 - smoothstep(-0.35, 0.75, d));
-    float innerBevelGlow = smoothstep(-7.5, -0.8, d) * (1.0 - smoothstep(-0.5, 0.6, d));
+    vec2 keyLightDir = normalize(vec2(-0.56, -0.83));
+    vec2 fillLightDir = normalize(vec2(0.60, 0.80));
+    float keySpec = pow(max(dot(edgeNormal, keyLightDir), 0.0), 1.65);
+    float fillSpec = pow(max(dot(edgeNormal, fillLightDir), 0.0), 2.3) * 0.44;
+    // Dedicated crisp top-edge specular lip on smoked glass controls
+    float topLip = pow(max(dot(edgeNormal, vec2(0.0, -1.0)), 0.0), 3.0) * (isSmoked ? 0.45 : 0.25);
 
-    vec2 keyLightDir = normalize(vec2(-0.58, -0.81));
-    vec2 fillLightDir = normalize(vec2(0.62, 0.78));
-    float keySpec = pow(max(dot(edgeNormal, keyLightDir), 0.0), 1.7);
-    float fillSpec = pow(max(dot(edgeNormal, fillLightDir), 0.0), 2.4) * 0.42;
+    float ptrRim = exp(-ptrDist / (isCrystal ? 165.0 : 96.0)) * uPointerActive * (0.62 + hoverEnergy * 0.48);
 
-    float ptrRim = exp(-ptrDist / (isMonolith ? 150.0 : 88.0)) * uPointerActive * (0.65 + hoverEnergy * 0.45);
-
-    // Faint prismatic spectral rim shift along curved corners (cyan / rose / amber)
-    float cornerFactor = smoothstep(0.15, 0.85, abs(edgeNormal.x * edgeNormal.y) * 2.0);
+    // Subtle spectral prism tint along high-curvature rounded corners
+    float cornerFactor = smoothstep(0.14, 0.85, abs(edgeNormal.x * edgeNormal.y) * 2.0);
     vec3 prismTint = vec3(
-      1.0 + 0.16 * edgeNormal.x * cornerFactor,
+      1.0 + 0.18 * edgeNormal.x * cornerFactor,
       1.0 + 0.05 * edgeNormal.y * cornerFactor,
-      1.0 - 0.16 * edgeNormal.x * cornerFactor
+      1.0 - 0.18 * edgeNormal.x * cornerFactor
     );
 
-    vec3 rimBaseColor = isIndigo
-      ? mix(vec3(0.76, 0.81, 1.0), uRimTint, 0.25)
-      : mix(vec3(1.0), uRimTint, 0.36);
+    vec3 rimBase = mix(vec3(1.0), uRimTint, isCrystal ? 0.34 : 0.24);
+    float rimStrength = isCrystal
+      ? (0.34 + keySpec * 0.68 + fillSpec * 0.38 + ptrRim * 0.64)
+      : isRecessed
+        ? (0.22 + topLip * 0.25 + hoverEnergy * 0.54 + ptrRim * 0.28)
+        : (0.24 + keySpec * 0.44 + topLip * 0.52 + fillSpec * 0.22 + ptrRim * 0.46 + hoverEnergy * 0.36);
 
-    float rimIntensity = isRecessed
-      ? (0.24 + keySpec * 0.26 + hoverEnergy * 0.42 + ptrRim * 0.32)
-      : (0.28 + keySpec * 0.56 + fillSpec * 0.32 + ptrRim * 0.58 + hoverEnergy * 0.28);
-
-    vec3 rimLight = rimBaseColor * prismTint * rimIntensity;
-    refracted += rimLight * outerRim * (isMonolith ? 0.82 : 0.76);
-    refracted += rimBaseColor * innerBevelGlow * (0.065 + keySpec * 0.08 + ptrRim * 0.08);
+    refracted += rimBase * prismTint * rimStrength * outerRim * (isCrystal ? 0.92 : 0.72);
+    refracted += rimBase * innerBevelGlow * (isCrystal ? (0.10 + keySpec * 0.14 + ptrRim * 0.10) : (0.045 + topLip * 0.08));
 
     color = mix(color, refracted, insideMask);
   }
 
   // Smooth filmic ACES tone-mapping
-  color = filmicToneMap(color * 1.16);
+  color = filmicToneMap(color * 1.18);
 
   // Subtle 35mm organic film grain
   float finalLuma = dot(color, vec3(0.2126, 0.7152, 0.0722));
   float grainWeight = 1.0 - smoothstep(0.75, 1.0, finalLuma) * 0.45;
-  color += filmGrain(gl_FragCoord.xy, uTime) * 0.018 * grainWeight;
+  color += filmGrain(gl_FragCoord.xy, uTime) * 0.017 * grainWeight;
 
   fragColor = vec4(clamp(color, 0.0, 1.0), 1.0);
 }
@@ -678,8 +682,9 @@ interface LoadedArtTexture {
   ready: boolean;
 }
 
-function cubicEaseInOut(t: number): number {
-  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+function smoothstep01(t: number): number {
+  const c = Math.max(0, Math.min(1, t));
+  return c * c * (3 - 2 * c);
 }
 
 function easeOutExpo(t: number): number {
@@ -697,8 +702,8 @@ const LiquidGlassStage: React.FC<LiquidGlassStageProps> = ({
   const onWebGLStatusRef = useRef(onWebGLStatus);
 
   const rippleStateRef = useRef({
-    originX: typeof window !== 'undefined' ? window.innerWidth * 0.5 : 640,
-    originY: typeof window !== 'undefined' ? window.innerHeight * 0.56 : 420,
+    originX: typeof window !== 'undefined' ? window.innerWidth * 0.68 : 820,
+    originY: typeof window !== 'undefined' ? window.innerHeight * 0.44 : 360,
     startTime: -10,
     strength: 0,
     pendingInitial: true,
@@ -754,7 +759,6 @@ const LiquidGlassStage: React.FC<LiquidGlassStageProps> = ({
     const vao = gl.createVertexArray();
     gl.bindVertexArray(vao);
 
-    // 1x1 dummy texture so no texture unit is ever unbound during initial image decode
     const dummyTex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, dummyTex);
     gl.texImage2D(
@@ -766,7 +770,7 @@ const LiquidGlassStage: React.FC<LiquidGlassStageProps> = ({
       0,
       gl.RGBA,
       gl.UNSIGNED_BYTE,
-      new Uint8Array([24, 20, 36, 255])
+      new Uint8Array([14, 15, 24, 255])
     );
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -780,12 +784,15 @@ const LiquidGlassStage: React.FC<LiquidGlassStageProps> = ({
       imgSizeA: gl.getUniformLocation(veilProg, 'uImgSizeA'),
       imgSizeB: gl.getUniformLocation(veilProg, 'uImgSizeB'),
       viewport: gl.getUniformLocation(veilProg, 'uViewport'),
-      time: gl.getUniformLocation(veilProg, 'uTime'),
+      timeA: gl.getUniformLocation(veilProg, 'uTimeA'),
+      timeB: gl.getUniformLocation(veilProg, 'uTimeB'),
       mix: gl.getUniformLocation(veilProg, 'uMix'),
       hasTexA: gl.getUniformLocation(veilProg, 'uHasTexA'),
       hasTexB: gl.getUniformLocation(veilProg, 'uHasTexB'),
-      exposure: gl.getUniformLocation(veilProg, 'uExposure'),
-      saturation: gl.getUniformLocation(veilProg, 'uSaturation'),
+      exposureA: gl.getUniformLocation(veilProg, 'uExposureA'),
+      exposureB: gl.getUniformLocation(veilProg, 'uExposureB'),
+      saturationA: gl.getUniformLocation(veilProg, 'uSaturationA'),
+      saturationB: gl.getUniformLocation(veilProg, 'uSaturationB'),
       rimTint: gl.getUniformLocation(veilProg, 'uRimTint'),
     };
 
@@ -810,7 +817,7 @@ const LiquidGlassStage: React.FC<LiquidGlassStageProps> = ({
       dpr: gl.getUniformLocation(compProg, 'uDpr'),
       time: gl.getUniformLocation(compProg, 'uTime'),
       introCanvas: gl.getUniformLocation(compProg, 'uIntroCanvas'),
-      scrimBias: gl.getUniformLocation(compProg, 'uScrimBias'),
+      focalUv: gl.getUniformLocation(compProg, 'uFocalUv'),
       rimTint: gl.getUniformLocation(compProg, 'uRimTint'),
       pointer: gl.getUniformLocation(compProg, 'uPointer'),
       pointerVel: gl.getUniformLocation(compProg, 'uPointerVel'),
@@ -823,7 +830,7 @@ const LiquidGlassStage: React.FC<LiquidGlassStageProps> = ({
       slabStyle: gl.getUniformLocation(compProg, 'uSlabStyle'),
     };
 
-    // Load all 5 curated artwork textures
+    // Preload all 5 curated artwork textures
     const artTextures: (LoadedArtTexture | null)[] = CURATED_ARTWORKS.map(() => null);
     let disposed = false;
 
@@ -853,10 +860,8 @@ const LiquidGlassStage: React.FC<LiquidGlassStageProps> = ({
       img.src = art.src;
     });
 
-    // Dedicated tileable 256x256 wave normal map FBO
     const waveFbo = createFbo(gl, 256, 256, true);
 
-    // Multi-pass Dual Kawase bokeh pyramid FBOs
     let rawFbo: FboTarget | null = null;
     let down1Fbo: FboTarget | null = null;
     let down2Fbo: FboTarget | null = null;
@@ -905,10 +910,10 @@ const LiquidGlassStage: React.FC<LiquidGlassStageProps> = ({
     reducedMotionMql.addEventListener('change', onMotionChange);
 
     const pointer = {
-      targetX: cssW * 0.5,
-      targetY: cssH * 0.5,
-      x: cssW * 0.5,
-      y: cssH * 0.5,
+      targetX: cssW * 0.65,
+      targetY: cssH * 0.45,
+      x: cssW * 0.65,
+      y: cssH * 0.45,
       vx: 0,
       vy: 0,
       activeTarget: 0,
@@ -929,13 +934,26 @@ const LiquidGlassStage: React.FC<LiquidGlassStageProps> = ({
     document.addEventListener('mouseleave', onPointerLeave);
     window.addEventListener('resize', rebuildFbos, { passive: true });
 
-    let currentIdx = targetIndexRef.current;
-    let nextIdx = currentIdx;
-    let transitioning = false;
-    let transStartSec = 0;
-    const TRANSITION_DURATION = 2.45;
+    /**
+     * Persistent Zero-Jerk Dual-Slot State:
+     * Slot A (mix = 0.0) and Slot B (mix = 1.0) maintain independent continuous
+     * clocks and never swap textures across visible layers.
+     */
+    const TRANSITION_DURATION = 4.0;
+    let slotAArtIdx = targetIndexRef.current;
+    let slotBArtIdx = targetIndexRef.current;
+    let activeSlot: 0 | 1 = 0; // 0 => settled at mix 0.0 (Slot A), 1 => settled at mix 1.0 (Slot B)
+    let mixValue = 0.0;
+    let transActive = false;
+    let transFromMix = 0.0;
+    let transToMix = 0.0;
+    let transStartSec = 0.0;
+    let lastRequestedArtIdx = targetIndexRef.current;
 
-    let simTime = 0;
+    // Independent monotonically running drift clocks for Slot A & Slot B
+    let clockA = 0.0;
+    let clockB = 11.4;
+    let waveClock = 0.0;
     let lastFrameMs = performance.now();
     const mountSec = lastFrameMs * 0.001;
 
@@ -951,8 +969,8 @@ const LiquidGlassStage: React.FC<LiquidGlassStageProps> = ({
       },
       triggerRipple: (clientX?: number, clientY?: number, strength = 1.0) => {
         rippleStateRef.current = {
-          originX: clientX ?? cssW * 0.5,
-          originY: clientY ?? cssH * 0.56,
+          originX: clientX ?? cssW * 0.68,
+          originY: clientY ?? cssH * 0.44,
           startTime: performance.now() * 0.001 - mountSec,
           strength,
           pendingInitial: false,
@@ -978,58 +996,68 @@ const LiquidGlassStage: React.FC<LiquidGlassStageProps> = ({
       lastFrameMs = nowMs;
       const elapsedSec = nowMs * 0.001 - mountSec;
       const motionScale = prefersReducedMotion ? 0.14 : 1.0;
-      simTime += dt * motionScale;
 
+      // Monotonically advance independent clocks — never reset!
+      clockA += dt * motionScale;
+      clockB += dt * motionScale * 0.94;
+      waveClock += dt * motionScale;
+
+      // Trigger subtle refractive ripple on the optical crystal prism during entrance
       if (rippleStateRef.current.pendingInitial && elapsedSec > 0.34) {
-        const monolith = slabsMap.get('monolith');
-        const mRect = monolith?.element.getBoundingClientRect();
+        const prism = slabsMap.get('acoustic-crystal-lens');
+        const pRect = prism?.element.getBoundingClientRect();
         rippleStateRef.current = {
-          originX: mRect ? mRect.left + mRect.width * 0.5 : cssW * 0.5,
-          originY: mRect ? mRect.top + mRect.height * 0.5 : cssH * 0.58,
+          originX: pRect ? pRect.left + pRect.width * 0.5 : cssW * 0.68,
+          originY: pRect ? pRect.top + pRect.height * 0.5 : cssH * 0.44,
           startTime: elapsedSec,
-          strength: prefersReducedMotion ? 0.22 : 0.78,
+          strength: prefersReducedMotion ? 0.2 : 0.84,
           pendingInitial: false,
         };
       }
 
-      if (targetIndexRef.current !== nextIdx) {
-        if (!transitioning) {
-          nextIdx = targetIndexRef.current;
-          transitioning = true;
+      // Start zero-jerk crossfade into the currently invisible slot when activeIndex rotates
+      const requestedIdx = targetIndexRef.current;
+      if (requestedIdx !== lastRequestedArtIdx) {
+        lastRequestedArtIdx = requestedIdx;
+        if (activeSlot === 0) {
+          // Layer A is visible (mix ~ 0.0); load new artwork into invisible Layer B
+          slotBArtIdx = requestedIdx;
+          activeSlot = 1;
+          transFromMix = mixValue;
+          transToMix = 1.0;
           transStartSec = elapsedSec;
+          transActive = true;
         } else {
-          const rawProg = Math.min(1, (elapsedSec - transStartSec) / TRANSITION_DURATION);
-          if (rawProg > 0.45) {
-            currentIdx = nextIdx;
-          }
-          nextIdx = targetIndexRef.current;
+          // Layer B is visible (mix ~ 1.0); load new artwork into invisible Layer A
+          slotAArtIdx = requestedIdx;
+          activeSlot = 0;
+          transFromMix = mixValue;
+          transToMix = 0.0;
           transStartSec = elapsedSec;
+          transActive = true;
         }
       }
 
-      let mixAmount = 0;
-      if (transitioning) {
-        const rawProg = Math.min(1, (elapsedSec - transStartSec) / TRANSITION_DURATION);
-        mixAmount = cubicEaseInOut(rawProg);
-        if (rawProg >= 1) {
-          currentIdx = nextIdx;
-          transitioning = false;
-          mixAmount = 0;
+      if (transActive) {
+        const rawT = Math.min(1, (elapsedSec - transStartSec) / TRANSITION_DURATION);
+        const eased = smoothstep01(rawT);
+        mixValue = transFromMix + (transToMix - transFromMix) * eased;
+        if (rawT >= 1) {
+          mixValue = transToMix;
+          transActive = false;
         }
       }
 
-      const artA = CURATED_ARTWORKS[currentIdx];
-      const artB = CURATED_ARTWORKS[nextIdx];
-      const texA = artTextures[currentIdx];
-      const texB = artTextures[nextIdx];
+      const artA = CURATED_ARTWORKS[slotAArtIdx];
+      const artB = CURATED_ARTWORKS[slotBArtIdx];
+      const texA = artTextures[slotAArtIdx];
+      const texB = artTextures[slotBArtIdx];
 
-      const exposure = artA.exposure + (artB.exposure - artA.exposure) * mixAmount;
-      const saturation = artA.saturation + (artB.saturation - artA.saturation) * mixAmount;
-      const scrimBias = artA.scrimBias + (artB.scrimBias - artA.scrimBias) * mixAmount;
-      const rimR = artA.rimTint[0] + (artB.rimTint[0] - artA.rimTint[0]) * mixAmount;
-      const rimG = artA.rimTint[1] + (artB.rimTint[1] - artA.rimTint[1]) * mixAmount;
-      const rimB = artA.rimTint[2] + (artB.rimTint[2] - artA.rimTint[2]) * mixAmount;
+      const rimR = artA.rimTint[0] + (artB.rimTint[0] - artA.rimTint[0]) * mixValue;
+      const rimG = artA.rimTint[1] + (artB.rimTint[1] - artA.rimTint[1]) * mixValue;
+      const rimB = artA.rimTint[2] + (artB.rimTint[2] - artA.rimTint[2]) * mixValue;
 
+      // Damped pointer inertia
       const ptrEase = 1 - Math.exp(-dt * 11.5);
       const prevX = pointer.x;
       const prevY = pointer.y;
@@ -1045,10 +1073,10 @@ const LiquidGlassStage: React.FC<LiquidGlassStageProps> = ({
       gl.bindFramebuffer(gl.FRAMEBUFFER, waveFbo.fbo);
       gl.viewport(0, 0, waveFbo.width, waveFbo.height);
       gl.useProgram(waveProg);
-      gl.uniform1f(uWaveTime, simTime);
+      gl.uniform1f(uWaveTime, waveClock);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-      // -------- PASS 1: Artwork Composition + Fluid Drift + Cross-Dissolve --------
+      // -------- PASS 1: Persistent Dual-Slot Darkroom Artwork Composition --------
       gl.bindFramebuffer(gl.FRAMEBUFFER, rawFbo.fbo);
       gl.viewport(0, 0, rawFbo.width, rawFbo.height);
       gl.useProgram(veilProg);
@@ -1064,62 +1092,69 @@ const LiquidGlassStage: React.FC<LiquidGlassStageProps> = ({
       gl.uniform2f(uVeil.imgSizeA, texA ? texA.width : 736, texA ? texA.height : 414);
       gl.uniform2f(uVeil.imgSizeB, texB ? texB.width : 736, texB ? texB.height : 414);
       gl.uniform2f(uVeil.viewport, cssW, cssH);
-      gl.uniform1f(uVeil.time, simTime);
-      gl.uniform1f(uVeil.mix, mixAmount);
+      gl.uniform1f(uVeil.timeA, clockA);
+      gl.uniform1f(uVeil.timeB, clockB);
+      gl.uniform1f(uVeil.mix, mixValue);
       gl.uniform1f(uVeil.hasTexA, texA?.ready ? 1.0 : 0.0);
       gl.uniform1f(uVeil.hasTexB, texB?.ready ? 1.0 : 0.0);
-      gl.uniform1f(uVeil.exposure, exposure);
-      gl.uniform1f(uVeil.saturation, saturation);
+      gl.uniform1f(uVeil.exposureA, artA.exposure);
+      gl.uniform1f(uVeil.exposureB, artB.exposure);
+      gl.uniform1f(uVeil.saturationA, artA.saturation);
+      gl.uniform1f(uVeil.saturationB, artB.saturation);
       gl.uniform3f(uVeil.rimTint, rimR, rimG, rimB);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-      // -------- PASSES 2–4: Dual Kawase Downsample Pyramid --------
+      // -------- PASSES 2–4: Anamorphic Dual Kawase Downsample Pyramid --------
       gl.useProgram(downProg);
       gl.uniform1i(uDown.tex, 0);
 
-      const runDown = (src: FboTarget, dst: FboTarget, spread: number) => {
+      const runDown = (src: FboTarget, dst: FboTarget, sx: number, sy: number) => {
         gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
         gl.viewport(0, 0, dst.width, dst.height);
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, src.tex);
         gl.uniform2f(uDown.texelSize, 1.0 / src.width, 1.0 / src.height);
-        gl.uniform1f(uDown.spread, spread);
+        gl.uniform2f(uDown.spread, sx, sy);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
       };
 
-      runDown(rawFbo, down1Fbo, 1.35);
-      runDown(down1Fbo, down2Fbo, 1.85);
-      runDown(down2Fbo, down3Fbo, 2.35);
+      runDown(rawFbo, down1Fbo, 1.45, 0.96);
+      runDown(down1Fbo, down2Fbo, 1.95, 1.32);
+      runDown(down2Fbo, down3Fbo, 2.35, 1.65);
 
-      // -------- PASSES 5–6: Dual Kawase Upsample Tent Filter --------
+      // -------- PASSES 5–6: Anamorphic Dual Kawase Upsample Tent Filter --------
       gl.useProgram(upProg);
       gl.uniform1i(uUp.tex, 0);
 
-      const runUp = (src: FboTarget, dst: FboTarget, spread: number) => {
+      const runUp = (src: FboTarget, dst: FboTarget, sx: number, sy: number) => {
         gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
         gl.viewport(0, 0, dst.width, dst.height);
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, src.tex);
         gl.uniform2f(uUp.texelSize, 1.0 / src.width, 1.0 / src.height);
-        gl.uniform1f(uUp.spread, spread);
+        gl.uniform2f(uUp.spread, sx, sy);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
       };
 
-      runUp(down3Fbo, up2Fbo, 1.65);
-      runUp(up2Fbo, up1Fbo, 1.85);
+      runUp(down3Fbo, up2Fbo, 1.72, 1.24);
+      runUp(up2Fbo, up1Fbo, 1.88, 1.36);
 
-      // -------- PASS 7: Final Composite + Synchronized Optical Liquid Glass --------
+      // -------- PASS 7: Final Composite + Two-Tier Optical Liquid Glass --------
       const sortedSlabs = Array.from(slabsMap.values())
         .sort((a, b) => a.order - b.order)
         .slice(0, MAX_SLABS);
 
       const hoverEase = 1 - Math.exp(-dt * 9.5);
-      const monolithIntroAlpha = prefersReducedMotion
+      const prismIntroAlpha = prefersReducedMotion
         ? 1.0
-        : easeOutExpo(Math.max(0, Math.min(1, (elapsedSec - 0.24) / 0.85)));
-      const chromeIntroAlpha = prefersReducedMotion
+        : easeOutExpo(Math.max(0, Math.min(1, (elapsedSec - 0.18) / 0.85)));
+      const dockIntroAlpha = prefersReducedMotion
         ? 1.0
-        : easeOutExpo(Math.max(0, Math.min(1, (elapsedSec - 0.42) / 0.72)));
+        : easeOutExpo(Math.max(0, Math.min(1, (elapsedSec - 0.36) / 0.78)));
+
+      // Anchor darkroom painterly focal glow directly behind the sculptural crystal lens
+      let focalUvX = artA.focalBias[0] + (artB.focalBias[0] - artA.focalBias[0]) * mixValue;
+      let focalUvY = artA.focalBias[1] + (artB.focalBias[1] - artA.focalBias[1]) * mixValue;
 
       let activeSlabCount = 0;
       for (let i = 0; i < sortedSlabs.length; i += 1) {
@@ -1127,18 +1162,25 @@ const LiquidGlassStage: React.FC<LiquidGlassStageProps> = ({
         const rect = reg.element.getBoundingClientRect();
         if (rect.width < 2 || rect.height < 2) continue;
 
+        const cx = rect.left + rect.width * 0.5;
+        const cy = rect.top + rect.height * 0.5;
+
+        if (reg.style === 'crystal') {
+          focalUvX = cx / Math.max(cssW, 1);
+          focalUvY = 1.0 - cy / Math.max(cssH, 1);
+        }
+
         const targetHover = reg.hoverRef ? reg.hoverRef.current : 0.0;
         const prevHover = smoothHoverMap.get(reg.id) ?? targetHover;
         const nextHover = prevHover + (targetHover - prevHover) * hoverEase;
         smoothHoverMap.set(reg.id, nextHover);
 
-        const defaultAlpha =
-          reg.order <= 20 && reg.style !== 'capsule' ? monolithIntroAlpha : chromeIntroAlpha;
+        const defaultAlpha = reg.style === 'crystal' ? prismIntroAlpha : dockIntroAlpha;
         const slabAlpha = reg.opacityRef ? reg.opacityRef.current * defaultAlpha : defaultAlpha;
 
         const base = activeSlabCount * 4;
-        slabRectBuf[base] = rect.left + rect.width * 0.5;
-        slabRectBuf[base + 1] = rect.top + rect.height * 0.5;
+        slabRectBuf[base] = cx;
+        slabRectBuf[base + 1] = cy;
         slabRectBuf[base + 2] = rect.width * 0.5;
         slabRectBuf[base + 3] = rect.height * 0.5;
 
@@ -1154,7 +1196,7 @@ const LiquidGlassStage: React.FC<LiquidGlassStageProps> = ({
 
       const introProgress = prefersReducedMotion
         ? 1.0
-        : easeOutExpo(Math.min(1, elapsedSec / 1.15));
+        : easeOutExpo(Math.min(1, elapsedSec / 1.25));
 
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, canvas.width, canvas.height);
@@ -1177,7 +1219,7 @@ const LiquidGlassStage: React.FC<LiquidGlassStageProps> = ({
       gl.uniform1f(uComp.dpr, dpr);
       gl.uniform1f(uComp.time, elapsedSec);
       gl.uniform1f(uComp.introCanvas, introProgress);
-      gl.uniform1f(uComp.scrimBias, scrimBias);
+      gl.uniform2f(uComp.focalUv, focalUvX, focalUvY);
       gl.uniform3f(uComp.rimTint, rimR, rimG, rimB);
 
       gl.uniform2f(uComp.pointer, pointer.x, pointer.y);
@@ -1237,7 +1279,7 @@ const LiquidGlassStage: React.FC<LiquidGlassStageProps> = ({
       aria-hidden="true"
       className="fixed inset-0 w-full h-full pointer-events-none select-none z-0"
       style={{
-        background: activeArt?.fallbackGradient ?? '#12101a',
+        background: activeArt?.fallbackGradient ?? '#06070c',
       }}
     />
   );

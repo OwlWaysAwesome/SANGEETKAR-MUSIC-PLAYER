@@ -2,18 +2,18 @@ export interface CuratedArtwork {
   id: string;
   title: string;
   src: string;
-  /** Subtle normalized RGB rim tint for the liquid glass Fresnel bevel */
+  /** Normalized RGB rim tint for the liquid glass Fresnel bevel */
   rimTint: [number, number, number];
   /** Ambient palette hex values harmonized to CSS custom properties */
   glowHex: string;
   accentHex: string;
-  /** Calibrated adaptive exposure for cohesive gallery luminosity */
+  /** Darkroom calibrated exposure keeping focal color veins luminous */
   exposure: number;
-  /** Vibrancy multiplier after optical bokeh veiling */
+  /** Vibrancy multiplier after depth-graded anamorphic veiling */
   saturation: number;
-  /** Extra adaptive legibility veil bias for bright pastel scenes (0..0.35) */
-  scrimBias: number;
-  /** Subtle fallback gradient while texture loads */
+  /** Focal center bias (normalized 0..1 UV) where painterly light blooms behind the crystal lens */
+  focalBias: [number, number];
+  /** Fallback darkroom gradient before texture decode */
   fallbackGradient: string;
 }
 
@@ -22,101 +22,99 @@ export const CURATED_ARTWORKS: readonly CuratedArtwork[] = [
     id: 'pastel-starry',
     title: 'Pastel Starry Horizon',
     src: '/artworks/pastel-starry.jpg',
-    rimTint: [1.0, 0.86, 0.82],
-    glowHex: '#f1a3b7',
-    accentHex: '#f5cc82',
-    exposure: 0.72,
-    saturation: 1.24,
-    scrimBias: 0.24,
+    rimTint: [1.0, 0.87, 0.8],
+    glowHex: '#f2a7b8',
+    accentHex: '#f6d08a',
+    exposure: 0.82,
+    saturation: 1.28,
+    focalBias: [0.68, 0.56],
     fallbackGradient:
-      'radial-gradient(ellipse 80% 70% at 62% 28%, #c98699 0%, #6f4d6e 48%, #262231 100%)',
+      'radial-gradient(ellipse 64% 58% at 68% 46%, #8f5c70 0%, #2a1d2c 52%, #06070c 100%)',
   },
   {
     id: 'cosmic-rose',
     title: 'Cosmic Rose Quartz',
     src: '/artworks/cosmic-rose.jpg',
-    rimTint: [1.0, 0.76, 0.9],
-    glowHex: '#e46ba2',
+    rimTint: [1.0, 0.74, 0.9],
+    glowHex: '#e86ea5',
     accentHex: '#a55bd6',
-    exposure: 0.88,
-    saturation: 1.2,
-    scrimBias: 0.13,
+    exposure: 0.96,
+    saturation: 1.24,
+    focalBias: [0.66, 0.54],
     fallbackGradient:
-      'radial-gradient(ellipse 80% 70% at 55% 40%, #a93c6d 0%, #48183b 52%, #130b1c 100%)',
+      'radial-gradient(ellipse 64% 58% at 68% 46%, #8c2e5c 0%, #271028 52%, #06060b 100%)',
   },
   {
     id: 'blush-blossoms',
     title: 'Blush Pearl Acrylic',
     src: '/artworks/blush-blossoms.jpg',
-    rimTint: [1.0, 0.83, 0.88],
-    glowHex: '#e787a1',
-    accentHex: '#c43b63',
-    exposure: 0.7,
-    saturation: 1.22,
-    scrimBias: 0.25,
+    rimTint: [1.0, 0.82, 0.88],
+    glowHex: '#e887a2',
+    accentHex: '#c83c67',
+    exposure: 0.78,
+    saturation: 1.26,
+    focalBias: [0.66, 0.52],
     fallbackGradient:
-      'radial-gradient(ellipse 80% 70% at 44% 38%, #c96f88 0%, #7d2542 54%, #2c0f1b 100%)',
+      'radial-gradient(ellipse 64% 58% at 68% 46%, #993f5a 0%, #2d111d 52%, #06060a 100%)',
   },
   {
     id: 'cobalt-jellyfish',
     title: 'Bioluminescent Cobalt',
     src: '/artworks/cobalt-jellyfish.jpg',
-    rimTint: [0.78, 0.9, 1.0],
-    glowHex: '#6498ff',
+    rimTint: [0.76, 0.9, 1.0],
+    glowHex: '#649bff',
     accentHex: '#a472ff',
-    exposure: 0.84,
-    saturation: 1.25,
-    scrimBias: 0.15,
+    exposure: 0.94,
+    saturation: 1.3,
+    focalBias: [0.66, 0.55],
     fallbackGradient:
-      'radial-gradient(ellipse 80% 70% at 65% 32%, #4a78d6 0%, #2b3582 54%, #111638 100%)',
+      'radial-gradient(ellipse 64% 58% at 68% 46%, #345cb8 0%, #141c47 52%, #050712 100%)',
   },
   {
     id: 'turquoise-pond',
     title: 'Sunlit Turquoise Pond',
     src: '/artworks/turquoise-pond.jpg',
-    rimTint: [0.78, 0.97, 0.95],
-    glowHex: '#46c1ca',
+    rimTint: [0.76, 0.97, 0.94],
+    glowHex: '#46c4cc',
     accentHex: '#f1a463',
-    exposure: 0.72,
-    saturation: 1.24,
-    scrimBias: 0.25,
+    exposure: 0.82,
+    saturation: 1.28,
+    focalBias: [0.67, 0.54],
     fallbackGradient:
-      'radial-gradient(ellipse 80% 70% at 54% 42%, #338da6 0%, #1d576e 56%, #0f2836 100%)',
+      'radial-gradient(ellipse 64% 58% at 68% 46%, #24788c 0%, #0d2b38 52%, #05090e 100%)',
   },
 ] as const;
 
 const LAST_ARTWORK_KEY = 'sangeetkar_last_artwork_index';
 
 /**
- * Produces a clean Fisher-Yates shuffled order of artwork indices,
- * avoiding repeating the opening artwork from the previous visit.
+ * Picks a truly random artwork index, avoiding repeating the specified index
+ * (or the last artwork shown on the previous visit).
  */
-export function createShuffledArtworkOrder(excludeFirst?: number): number[] {
-  const indices = CURATED_ARTWORKS.map((_, i) => i);
-  for (let i = indices.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [indices[i], indices[j]] = [indices[j], indices[i]];
-  }
+export function pickRandomArtworkIndex(exclude?: number): number {
+  const count = CURATED_ARTWORKS.length;
+  if (count <= 1) return 0;
 
-  let avoid = excludeFirst;
+  let avoid = exclude;
   if (avoid === undefined) {
     try {
       const saved = sessionStorage.getItem(LAST_ARTWORK_KEY) ?? localStorage.getItem(LAST_ARTWORK_KEY);
       if (saved !== null) {
         const parsed = Number.parseInt(saved, 10);
-        if (!Number.isNaN(parsed)) avoid = parsed;
+        if (!Number.isNaN(parsed) && parsed >= 0 && parsed < count) {
+          avoid = parsed;
+        }
       }
     } catch {
       // Ignore storage access restrictions
     }
   }
 
-  if (avoid !== undefined && indices.length > 1 && indices[0] === avoid) {
-    const swapIdx = 1 + Math.floor(Math.random() * (indices.length - 1));
-    [indices[0], indices[swapIdx]] = [indices[swapIdx], indices[0]];
+  const candidates: number[] = [];
+  for (let i = 0; i < count; i += 1) {
+    if (i !== avoid) candidates.push(i);
   }
-
-  return indices;
+  return candidates[Math.floor(Math.random() * candidates.length)] ?? 0;
 }
 
 export function rememberArtworkIndex(index: number): void {
