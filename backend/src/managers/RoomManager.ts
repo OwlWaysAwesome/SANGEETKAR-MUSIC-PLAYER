@@ -9,7 +9,8 @@ import {
 } from '../models';
 
 export const SYNC_LEAD_MS = 400; // Lead time for cross-continent scheduled starts
-const EMPTY_ROOM_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
+const EMPTY_ROOM_TTL_MS = 15 * 60 * 1000; // 15 minutes
+const EMPTY_ROOM_SWEEP_INTERVAL_MS = 60 * 1000; // Check every 1 minute
 
 export interface JoinRoomInput {
   roomId: string;
@@ -28,8 +29,8 @@ export class RoomManager {
 
   constructor(options?: { onRoomPruned?: (roomId: string) => void }) {
     this.onRoomPruned = options?.onRoomPruned;
-    // Reclaim idle empty rooms so free-tier RAM stays low
-    this.cleanupTimer = setInterval(() => this.pruneEmptyRooms(), 15 * 60 * 1000);
+    // Reclaim empty rooms promptly after 15 minutes so free-tier RAM stays low
+    this.cleanupTimer = setInterval(() => this.pruneEmptyRooms(), EMPTY_ROOM_SWEEP_INTERVAL_MS);
     this.cleanupTimer.unref?.();
   }
 
@@ -340,7 +341,7 @@ export class RoomManager {
   private pruneEmptyRooms() {
     const now = Date.now();
     for (const [roomId, room] of this.rooms.entries()) {
-      if (room.users.length === 0 && now - room.lastActivityAt > EMPTY_ROOM_TTL_MS) {
+      if (room.users.length === 0 && now - room.lastActivityAt >= EMPTY_ROOM_TTL_MS) {
         this.rooms.delete(roomId);
         this.onRoomPruned?.(roomId);
       }

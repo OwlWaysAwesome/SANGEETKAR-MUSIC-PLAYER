@@ -88,6 +88,14 @@ function clearAutoAdvance(roomId: string) {
   }
 }
 
+function pauseIfRoomEmpty(room: Room | null) {
+  if (!room || room.users.length > 0) return;
+  clearAutoAdvance(room.id);
+  if (room.status === 'playing') {
+    roomManager.setPaused(room);
+  }
+}
+
 async function ensureResolved(track: QueueItem): Promise<QueueItem> {
   if (track && !track.videoId) {
     const q = `${track.title} ${track.author} audio`;
@@ -972,6 +980,7 @@ io.on('connection', (socket: Socket) => {
             pushSystemChat(prevRoom, prevRoomId, `${removedUser.username} has left the room`);
           }
           gameManager.onRoomMembersChanged(prevRoom);
+          pauseIfRoomEmpty(prevRoom);
         }
       }
 
@@ -1093,6 +1102,7 @@ io.on('connection', (socket: Socket) => {
         pushSystemChat(updatedRoom, roomId, `${removedUser.username} has left the room`);
       }
       gameManager.onRoomMembersChanged(updatedRoom);
+      pauseIfRoomEmpty(updatedRoom);
     }
   });
 
@@ -1501,6 +1511,7 @@ io.on('connection', (socket: Socket) => {
         pushSystemChat(updatedRoom, roomId, `${removedUser.username} has left the room`);
       }
       gameManager.onRoomMembersChanged(updatedRoom);
+      pauseIfRoomEmpty(updatedRoom);
     }
   });
 
