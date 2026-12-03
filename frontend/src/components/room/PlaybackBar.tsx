@@ -295,7 +295,7 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
               type="button"
               onClick={currentTrack ? onToggleLyrics : undefined}
               disabled={!currentTrack}
-              className="relative w-9 h-9 rounded-xl overflow-hidden bg-white/[0.06] ring-1 ring-white/[0.08] shrink-0 group cursor-pointer disabled:cursor-default"
+              className="relative w-9 h-9 rounded-[10px] overflow-hidden bg-white/[0.06] ring-1 ring-white/[0.08] shrink-0 group cursor-pointer disabled:cursor-default"
               title={currentTrack ? (showLyrics ? 'Return to 3D Deck' : 'Open Cinema Lyrics') : undefined}
             >
               {thumbnailUrl ? (

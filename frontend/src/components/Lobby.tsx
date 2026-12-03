@@ -6,7 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from './Toast';
 import GuestNameModal from './GuestNameModal';
 import AudioWaveMark from './lobby/AudioWaveMark';
-import SculpturalVinylHero from './lobby/SculpturalVinylHero';
+import VinylDisc3D from './lobby/VinylDisc3D';
 import RecentRoomChip from './lobby/RecentRoomChip';
 
 const RECENT_ROOMS_KEY = 'sangeetkar_recent_rooms';
@@ -106,19 +106,23 @@ const Lobby: React.FC = () => {
         </span>
       </div>
 
-      {/* Layer 3: Sculptural Floating Dark-Mode Vinyl Disc with Soft Lower Optical Bokeh */}
+      {/* Layer 3: Interactive 3D Three.js + GLSL Anisotropic Vinyl Disc */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-x-0 top-[9vh] sm:top-[13vh] lg:top-[13.5vh] z-[2] flex justify-center"
+        className="pointer-events-none fixed inset-x-0 top-[7.5vh] sm:top-[11vh] lg:top-[11.5vh] z-[2] flex justify-center"
       >
-        <SculpturalVinylHero className="w-[192px] h-[192px] sm:w-[336px] sm:h-[336px] lg:w-[444px] lg:h-[444px] xl:w-[480px] xl:h-[480px]" />
+        <VinylDisc3D
+          interactive
+          bokeh
+          className="w-[216px] h-[216px] sm:w-[356px] sm:h-[356px] lg:w-[464px] lg:h-[464px] xl:w-[504px] xl:h-[504px]"
+        />
       </div>
 
       {/* Foreground Locked 100dvh Dark Mineral Sanctuary Shell */}
-      <div className="relative z-10 h-full w-full max-w-[1360px] mx-auto px-5 sm:px-9 lg:px-14 flex flex-col justify-between">
+      <div className="relative z-10 pointer-events-none h-full w-full max-w-[1360px] mx-auto px-5 sm:px-9 lg:px-14 flex flex-col justify-between">
         {/* 1. Minimal Top Bar */}
         <header
-          className="sanctuary-rise pt-4 sm:pt-6 lg:pt-7 pb-1 flex items-center justify-between gap-4 shrink-0"
+          className="pointer-events-auto sanctuary-rise pt-4 sm:pt-6 lg:pt-7 pb-1 flex items-center justify-between gap-4 shrink-0"
           style={{ '--delay': '60ms' } as React.CSSProperties}
         >
           <div className="flex items-center gap-2.5 text-[#F5F7FA]">
@@ -183,14 +187,14 @@ const Lobby: React.FC = () => {
           </div>
         </header>
 
-        {/* Breathable Middle Air Space (Lets Sculptural Vinyl & Monumental Watermark Shine) */}
+        {/* Breathable Middle Air Space (Lets 3D Vinyl & Monumental Watermark Shine) */}
         <div className="flex-1 min-h-[140px] sm:min-h-[140px] lg:min-h-[160px]" aria-hidden="true" />
 
-        {/* Lower Editorial Stage: Left Pure Text + Right Single Unified Action Module */}
-        <main className="shrink-0 pb-6 sm:pb-8 lg:pb-10 flex flex-col lg:flex-row items-start lg:items-end justify-between gap-6 lg:gap-12">
-          {/* 3. Lower-Left Editorial Copy ONLY */}
+        {/* Lower Editorial Stage: Left Text Top-Aligned with Right Single Unified Action Module */}
+        <main className="shrink-0 pb-6 sm:pb-8 lg:pb-10 flex flex-col lg:flex-row items-start justify-between gap-6 lg:gap-12">
+          {/* 3. Lower-Left Editorial Copy ONLY (Aligned to the top of the right button card) */}
           <div
-            className="sanctuary-rise flex flex-col items-start text-left max-w-[460px]"
+            className="pointer-events-auto sanctuary-rise flex flex-col items-start text-left max-w-[460px] lg:pt-1"
             style={{ '--delay': '140ms' } as React.CSSProperties}
           >
             <h1 className="text-[clamp(2.35rem,4.5vw,3.85rem)] tracking-[-0.03em] leading-[1.06] select-text">
@@ -202,20 +206,20 @@ const Lobby: React.FC = () => {
             </p>
           </div>
 
-          {/* 4. Lower-Right Unified Action Module (Single Dark Frosted-Glass Container) */}
+          {/* 4. Lower-Right Unified Action Module (Concentric 30px outer / 16px pad / 14px inner controls) */}
           <section
             id="lobby-action-module"
             aria-label="Listening room actions"
-            className="sanctuary-rise lobby-satin-card w-full sm:w-[424px] lg:w-[432px] rounded-[26px] p-5 sm:p-6 flex flex-col gap-4 shrink-0"
+            className="pointer-events-auto sanctuary-rise lobby-satin-card w-full sm:w-[424px] lg:w-[432px] rounded-[30px] p-4 flex flex-col gap-3.5 shrink-0"
             style={{ '--delay': '220ms' } as React.CSSProperties}
           >
-            {/* Primary CTA: Full-width Luminous Soft-Alabaster Pill */}
+            {/* Primary CTA: Full-width Luminous Soft-Alabaster Button (concentric 14px radius) */}
             <button
               type="button"
               id="lobby-start-room-btn"
               onClick={() => void createRoom()}
               disabled={isCreating || needsNickname}
-              className="glass-cta w-full h-[50px] pl-2.5 pr-5 rounded-full font-semibold text-[14.5px] tracking-[-0.01em] inline-flex items-center justify-center gap-3 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+              className="glass-cta w-full h-[50px] pl-3 pr-5 rounded-[14px] font-semibold text-[14.5px] tracking-[-0.01em] inline-flex items-center justify-center gap-3 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
             >
               {isCreating ? (
                 <>
@@ -246,13 +250,13 @@ const Lobby: React.FC = () => {
               <div className="h-px flex-1 bg-white/[0.08]" aria-hidden="true" />
             </div>
 
-            {/* Recessed Dark-Glass Join Input */}
+            {/* Recessed Dark-Glass Join Input (concentric 14px outer / 5px pad / 9px submit) */}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 joinRoom(roomInput);
               }}
-              className="glass-input rounded-full p-1.5 pl-4 flex items-center gap-2"
+              className="glass-input rounded-[14px] p-[5px] pl-4 flex items-center gap-2"
             >
               <input
                 id="lobby-join-room-input"
@@ -268,7 +272,7 @@ const Lobby: React.FC = () => {
                 type="submit"
                 disabled={!hasValidInput}
                 aria-label="Join room"
-                className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer disabled:cursor-not-allowed ${
+                className={`w-8 h-8 rounded-[9px] flex items-center justify-center shrink-0 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer disabled:cursor-not-allowed ${
                   hasValidInput
                     ? 'bg-[#F2F5F8] text-[#0C1015] shadow-sm hover:scale-[1.04] active:scale-[0.95]'
                     : 'bg-white/[0.07] text-[#F5F7FA]/45'
@@ -282,7 +286,7 @@ const Lobby: React.FC = () => {
             <div className="pt-3.5 border-t border-white/[0.08] flex flex-col gap-2.5">
               <div className="flex items-center justify-between gap-2 px-0.5">
                 <span className="text-[12px] font-medium text-[#F5F7FA]/56">Recent rooms</span>
-                <span className="font-mono-num text-[11px] font-semibold px-2 py-0.5 rounded-full bg-white/[0.07] border border-white/[0.09] text-[#F5F7FA]/75">
+                <span className="font-mono-num text-[11px] font-semibold px-2 py-0.5 rounded-[8px] bg-white/[0.07] border border-white/[0.09] text-[#F5F7FA]/75">
                   {recentRooms.length}
                 </span>
               </div>

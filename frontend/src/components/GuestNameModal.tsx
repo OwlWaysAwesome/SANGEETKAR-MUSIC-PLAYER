@@ -56,7 +56,7 @@ const GuestNameModal: React.FC<GuestNameModalProps> = ({
       }}
     >
       <div
-        className="modal-enter relative w-full max-w-[420px] rounded-[28px] p-6 sm:p-7"
+        className="modal-enter relative w-full max-w-[420px] rounded-[30px] p-5 sm:p-6"
         style={{
           background:
             'linear-gradient(166deg, rgba(24, 30, 38, 0.84) 0%, rgba(18, 23, 30, 0.78) 100%)',
@@ -72,7 +72,7 @@ const GuestNameModal: React.FC<GuestNameModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="tactile-icon absolute top-4 right-4 w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] flex items-center justify-center text-[#F5F7FA]/60 hover:text-[#F5F7FA] cursor-pointer"
+            className="tactile-icon absolute top-4 right-4 w-8 h-8 rounded-[10px] bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] flex items-center justify-center text-[#F5F7FA]/60 hover:text-[#F5F7FA] cursor-pointer"
             aria-label="Close modal"
           >
             <X className="w-4 h-4" strokeWidth={1.9} />
@@ -113,7 +113,7 @@ const GuestNameModal: React.FC<GuestNameModalProps> = ({
               maxLength={28}
               autoFocus
               placeholder="e.g. Aarav, Maya, LateNight"
-              className="glass-input w-full rounded-2xl px-4 py-3 text-[14px] font-medium text-[#F5F7FA] placeholder:text-[#F5F7FA]/35 focus:outline-none focus-visible:outline-none"
+              className="glass-input w-full rounded-[14px] px-4 py-3 text-[14px] font-medium text-[#F5F7FA] placeholder:text-[#F5F7FA]/35 focus:outline-none focus-visible:outline-none"
             />
           </div>
 
@@ -144,7 +144,7 @@ const GuestNameModal: React.FC<GuestNameModalProps> = ({
           <button
             type="submit"
             disabled={!name.trim()}
-            className="glass-cta w-full mt-1 py-3 px-5 rounded-full font-semibold text-[14px] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-35 disabled:shadow-none disabled:cursor-not-allowed"
+            className="glass-cta w-full mt-1 py-3 px-5 rounded-[14px] font-semibold text-[14px] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-35 disabled:shadow-none disabled:cursor-not-allowed"
           >
             <span>{submitLabel}</span>
             <ArrowRight className="w-4 h-4" strokeWidth={2} />

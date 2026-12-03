@@ -441,11 +441,11 @@ const Sidebar: React.FC<SidebarProps> = ({
           </div>
         </div>
 
-        {/* Floating Frosted Segmented Tab Bar with Elevated Frosted-Slate Active Pill */}
-        <div className="px-3 pt-3.5 pb-2.5 shrink-0">
-          <div className="relative grid grid-cols-5 p-1 rounded-full bg-white/[0.045] border border-white/[0.08]">
+        {/* Floating Frosted Segmented Tab Bar with Concentric Radii (26px aside - 12px pad = 14px track / 10px pill) */}
+        <div className="px-3 pt-3 pb-2.5 shrink-0">
+          <div className="relative grid grid-cols-5 p-1 rounded-[14px] bg-white/[0.045] border border-white/[0.08]">
             <div
-              className="absolute top-1 bottom-1 left-1 rounded-full bg-white/[0.12] border border-white/[0.16] shadow-[0_6px_18px_rgba(4,7,11,0.28),inset_0_1px_0_rgba(255,255,255,0.14)] transition-transform duration-300"
+              className="absolute top-1 bottom-1 left-1 rounded-[10px] bg-white/[0.12] border border-white/[0.16] shadow-[0_6px_18px_rgba(4,7,11,0.28),inset_0_1px_0_rgba(255,255,255,0.14)] transition-transform duration-300"
               style={{
                 width: 'calc(20% - 1.6px)',
                 transform: `translateX(calc(${Math.max(0, activeTabIndex)} * 100%))`,
@@ -464,7 +464,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                   key={tab.id}
                   type="button"
                   onClick={() => onTabChange(tab.id)}
-                  className={`relative z-10 flex items-center justify-center gap-1 py-1.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
+                  className={`relative z-10 flex items-center justify-center gap-1 py-1.5 rounded-[10px] text-[11px] font-medium transition-colors cursor-pointer ${
                     active ? 'text-[#F5F7FA] font-semibold' : 'text-[#F5F7FA]/54 hover:text-[#F5F7FA]/85'
                   }`}
                 >
@@ -774,7 +774,7 @@ const Sidebar: React.FC<SidebarProps> = ({
               )}
 
               <form onSubmit={handleSubmitChat} className="w-full">
-                <div className="glass-input rounded-full pl-2 pr-1.5 py-1 flex items-center gap-1.5">
+                <div className="glass-input rounded-[14px] pl-1.5 pr-1.5 py-1 flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() =>
@@ -782,9 +782,9 @@ const Sidebar: React.FC<SidebarProps> = ({
                         cur?.type === 'compose' ? null : { type: 'compose' }
                       )
                     }
-                    className={`tactile-icon w-7 h-7 rounded-full flex items-center justify-center shrink-0 cursor-pointer ${
+                    className={`tactile-icon w-7 h-7 rounded-[9px] flex items-center justify-center shrink-0 cursor-pointer ${
                       emojiPickerMode?.type === 'compose'
-                        ? 'bg-[#F2F5F8] text-[#0C1015]'
+                        ? 'bg-white/[0.16] text-white'
                         : 'text-[#F5F7FA]/55 hover:text-[#F5F7FA] hover:bg-white/[0.08]'
                     }`}
                     title="All emojis"
@@ -805,7 +805,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                   <button
                     type="submit"
                     disabled={!chatDraft.trim()}
-                    className={`tactile-icon w-8 h-8 rounded-full flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-35 disabled:cursor-default ${
+                    className={`tactile-icon w-8 h-8 rounded-[9px] flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-35 disabled:cursor-default ${
                       chatDraft.trim()
                         ? 'bg-[#F2F5F8] text-[#0C1015]'
                         : 'text-[#F5F7FA]/40'
@@ -826,8 +826,8 @@ const Sidebar: React.FC<SidebarProps> = ({
           {activeTab === 'queue' && (
             <div className="px-3 pb-4 flex flex-col gap-2">
               {currentTrack && (
-                <div className="relative overflow-hidden rounded-2xl p-3 bg-white/[0.06] border border-white/[0.1] flex items-center gap-3">
-                  <div className="relative w-11 h-11 rounded-xl overflow-hidden shrink-0 bg-[#151B22] ring-1 ring-white/[0.08]">
+                <div className="relative overflow-hidden rounded-[14px] p-2.5 bg-white/[0.06] border border-white/[0.1] flex items-center gap-3">
+                  <div className="relative w-11 h-11 rounded-[8px] overflow-hidden shrink-0 bg-[#151B22] ring-1 ring-white/[0.08]">
                     <img
                       src={currentTrack.thumbnail}
                       alt={currentTrack.title}

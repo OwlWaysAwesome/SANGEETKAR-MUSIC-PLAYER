@@ -11,7 +11,7 @@ interface LyricsPanelProps {
   currentTrack: { title: string; author: string; videoId: string; duration?: number } | null;
   progress: number;
   duration?: number;
-  variant?: 'stage' | 'panel';
+  variant?: 'stage' | 'panel' | 'card';
   canControl?: boolean;
   onSeek?: (seconds: number) => void;
   onToggleExpand?: () => void;
@@ -250,11 +250,12 @@ const LyricsPanel: React.FC<LyricsPanelProps> = ({
   };
 
   const isStage = variant === 'stage';
+  const isCard = variant === 'card';
 
   if (!trackVideoId || state === 'idle') {
     return (
       <div className="h-full flex flex-col items-center justify-center text-center px-6 gap-2.5">
-        <div className="w-11 h-11 rounded-2xl bg-white/[0.05] border border-white/[0.09] flex items-center justify-center text-[#F5F7FA]/55">
+        <div className="w-11 h-11 rounded-[14px] bg-white/[0.05] border border-white/[0.09] flex items-center justify-center text-[#F5F7FA]/55">
           <Music2 className="w-5 h-5" strokeWidth={1.6} />
         </div>
         <p className="text-sm font-semibold text-[#F5F7FA]">No track playing</p>
@@ -268,11 +269,17 @@ const LyricsPanel: React.FC<LyricsPanelProps> = ({
   return (
     <div className="relative h-full flex flex-col min-h-0">
       {/* Compact Lyrics Controls Toolbar */}
-      <div className="flex items-center justify-between gap-2 px-4 pt-3 pb-1.5 shrink-0">
+      <div
+        className={`flex items-center justify-between gap-3 shrink-0 border-b border-white/[0.06] ${
+          isCard ? 'px-5 py-2.5' : isStage ? 'px-6 sm:px-10 pt-3.5 pb-2.5' : 'px-5 pt-3.5 pb-2.5'
+        }`}
+      >
         <div className="min-w-0 flex items-center gap-2">
-          <span className="text-[11px] font-medium text-[#F5F7FA]/50 truncate">
+          <span className="text-[11px] font-medium text-[#F5F7FA]/52 truncate">
             {state === 'found' && syncedLyrics.length > 0
-              ? canControl
+              ? isCard
+                ? 'Synced'
+                : canControl
                 ? 'Synced · tap line to seek'
                 : 'Synced lyrics'
               : state === 'found'
@@ -324,7 +331,7 @@ const LyricsPanel: React.FC<LyricsPanelProps> = ({
             }}
             className={`glass-pill w-7 h-7 rounded-full flex items-center justify-center cursor-pointer ${
               showManualSearch
-                ? 'bg-[#F2F5F8] text-[#0C1015] border-[#F2F5F8]'
+                ? 'bg-white/[0.16] text-white border-white/[0.22]'
                 : 'text-[#F5F7FA]/65 hover:text-[#F5F7FA]'
             }`}
             title="Search different lyrics"
@@ -358,8 +365,8 @@ const LyricsPanel: React.FC<LyricsPanelProps> = ({
 
       {/* Optional Manual Lyrics Search Bar */}
       {showManualSearch && (
-        <form onSubmit={handleManualSubmit} className="px-4 pb-2 shrink-0">
-          <div className="glass-input rounded-full pl-3.5 pr-1.5 py-1 flex items-center gap-2">
+        <form onSubmit={handleManualSubmit} className={isCard ? 'px-5 pt-2.5 pb-1 shrink-0' : 'px-5 pt-2.5 pb-1 shrink-0'}>
+          <div className="glass-input rounded-[12px] pl-3.5 pr-1.5 py-1 flex items-center gap-2">
             <input
               type="text"
               value={manualQuery}
@@ -371,7 +378,7 @@ const LyricsPanel: React.FC<LyricsPanelProps> = ({
             <button
               type="submit"
               disabled={!manualQuery.trim()}
-              className="glass-cta px-3 py-1 rounded-full text-[11px] font-medium cursor-pointer disabled:opacity-40"
+              className="glass-cta px-3 py-1 rounded-[8px] text-[11px] font-medium cursor-pointer disabled:opacity-40"
             >
               Find
             </button>
@@ -424,7 +431,7 @@ const LyricsPanel: React.FC<LyricsPanelProps> = ({
         <div
           ref={containerRef}
           className={`lyrics-container flex-1 flex flex-col overflow-y-auto thin-scroll ${
-            isStage ? 'px-5 sm:px-10 py-6' : 'px-4 py-4'
+            isStage ? 'px-6 sm:px-10 py-6 gap-1' : isCard ? 'px-5 py-5 gap-1' : 'px-5 py-5 gap-1'
           }`}
         >
           <div className={isStage ? 'min-h-[26%]' : 'min-h-[22%]'} />
@@ -440,20 +447,22 @@ const LyricsPanel: React.FC<LyricsPanelProps> = ({
                 disabled={!clickable}
                 ref={(el) => setLineRef(i, el)}
                 onClick={() => clickable && onSeek?.(Math.max(0, line.time - offsetSec))}
-                className={`lyrics-line group w-full text-left flex items-baseline justify-between gap-3 rounded-xl transition-colors ${
-                  isStage ? 'py-2.5 px-3' : 'py-2 px-2'
+                className={`lyrics-line group w-full text-left flex items-baseline justify-between gap-3 rounded-[12px] transition-colors ${
+                  isStage ? 'py-2.5 px-3.5' : isCard ? 'py-2.5 px-2.5' : 'py-2.5 px-2.5'
                 } ${clickable ? 'cursor-pointer hover:bg-white/[0.06]' : 'cursor-default'} ${
                   isActive
                     ? isStage
-                      ? 'text-[#F5F7FA] text-2xl sm:text-3xl lg:text-[34px] font-semibold tracking-[-0.025em] leading-[1.24]'
-                      : 'text-[#F5F7FA] text-[17px] font-semibold tracking-[-0.015em] leading-snug'
+                      ? 'text-white text-2xl sm:text-3xl lg:text-[34px] font-semibold tracking-[-0.025em] leading-[1.26] [text-shadow:0_0_24px_rgba(255,255,255,0.28)]'
+                      : isCard
+                      ? 'text-white text-[17px] font-semibold tracking-[-0.015em] leading-[1.42] [text-shadow:0_0_20px_rgba(255,255,255,0.28)]'
+                      : 'text-white text-[18px] font-semibold tracking-[-0.015em] leading-[1.42] [text-shadow:0_0_20px_rgba(255,255,255,0.3)]'
                     : i < activeLine
                     ? isStage
-                      ? 'text-[#F5F7FA]/28 text-lg sm:text-xl font-medium leading-snug'
-                      : 'text-[#F5F7FA]/30 text-[14px] leading-snug'
+                      ? 'text-[#F5F7FA]/24 text-lg sm:text-xl font-medium leading-snug'
+                      : 'text-[#F5F7FA]/26 text-[14px] leading-relaxed'
                     : isStage
-                    ? 'text-[#F5F7FA]/54 text-lg sm:text-xl font-medium leading-snug'
-                    : 'text-[#F5F7FA]/58 text-[14px] leading-snug'
+                    ? 'text-[#F5F7FA]/46 text-lg sm:text-xl font-medium leading-snug'
+                    : 'text-[#F5F7FA]/48 text-[14px] leading-relaxed'
                 }`}
                 style={{
                   filter: !isActive && distance > 3 ? 'blur(0.45px)' : 'none',
@@ -474,14 +483,14 @@ const LyricsPanel: React.FC<LyricsPanelProps> = ({
         <div
           ref={containerRef}
           className={`lyrics-container flex-1 flex flex-col overflow-y-auto thin-scroll ${
-            isStage ? 'px-6 sm:px-10 py-6' : 'px-4 py-4'
+            isStage ? 'px-6 sm:px-10 py-6' : 'px-5 py-5'
           }`}
         >
           {plainLyrics.split('\n').map((line, i) => (
             <p
               key={i}
-              className={`py-1 leading-relaxed text-[#F5F7FA]/68 ${
-                isStage ? 'text-base sm:text-lg' : 'text-[13px]'
+              className={`py-1.5 leading-relaxed text-[#F5F7FA]/72 ${
+                isStage ? 'text-base sm:text-lg' : 'text-[13.5px]'
               } ${line.trim() === '' ? 'h-3' : ''}`}
             >
               {line || '\u00A0'}

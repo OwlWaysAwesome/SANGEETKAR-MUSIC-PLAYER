@@ -21,6 +21,7 @@
     "react-dom": "^19.2.7",
     "react-router-dom": "^7.18.1",
     "socket.io-client": "^4.8.3",
+    "three": "^0.187.0",
     "unicode-emoji-json": "^0.9.0"
   },
   "devDependencies": {
@@ -28,6 +29,7 @@
     "@types/node": "^24.13.2",
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
+    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.0.3",
     "concurrently": "^10.0.4",
     "cors": "^2.8.6",
