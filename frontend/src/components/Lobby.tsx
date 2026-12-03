@@ -193,11 +193,11 @@ const Lobby: React.FC = () => {
             className="sanctuary-rise flex flex-col items-start text-left max-w-[460px]"
             style={{ '--delay': '140ms' } as React.CSSProperties}
           >
-            <h1 className="text-[clamp(2.35rem,4.5vw,3.85rem)] tracking-[-0.03em] leading-[1.03] select-text">
+            <h1 className="text-[clamp(2.35rem,4.5vw,3.85rem)] tracking-[-0.03em] leading-[1.06] select-text">
               <span className="block font-semibold text-[#F5F7FA]">Listen together,</span>
               <span className="block font-light text-[#F5F7FA]/[0.68]">in real time.</span>
             </h1>
-            <p className="text-[13.5px] sm:text-[14.5px] font-normal text-[#F5F7FA]/[0.56] mt-3.5 sm:mt-4 max-w-[40ch] leading-[1.6]">
+            <p className="text-[13.5px] sm:text-[14.5px] font-normal text-[#F5F7FA]/[0.68] mt-3.5 sm:mt-4 max-w-[40ch] leading-[1.6]">
               Ad-free synchronized listening rooms. Share one link and scrub, queue, and react together from anywhere.
             </p>
           </div>
@@ -206,7 +206,7 @@ const Lobby: React.FC = () => {
           <section
             id="lobby-action-module"
             aria-label="Listening room actions"
-            className="sanctuary-rise frosted-airy w-full sm:w-[408px] lg:w-[414px] rounded-[26px] p-5 flex flex-col gap-4 shrink-0"
+            className="sanctuary-rise lobby-satin-card w-full sm:w-[424px] lg:w-[432px] rounded-[26px] p-5 sm:p-6 flex flex-col gap-4 shrink-0"
             style={{ '--delay': '220ms' } as React.CSSProperties}
           >
             {/* Primary CTA: Full-width Luminous Soft-Alabaster Pill */}
@@ -238,9 +238,9 @@ const Lobby: React.FC = () => {
             </button>
 
             {/* Quiet Low-Contrast Hairline Divider */}
-            <div className="flex items-center gap-3 px-1">
+            <div className="flex items-center gap-3.5 px-1">
               <div className="h-px flex-1 bg-white/[0.08]" aria-hidden="true" />
-              <span className="text-[11.5px] font-medium text-[#F5F7FA]/45 tracking-[0.01em]">
+              <span className="text-[11.5px] font-medium text-[#F5F7FA]/45 tracking-[0.01em] whitespace-nowrap">
                 or join a room
               </span>
               <div className="h-px flex-1 bg-white/[0.08]" aria-hidden="true" />
@@ -281,14 +281,14 @@ const Lobby: React.FC = () => {
             {/* Recent Rooms Row with Tabular Counter */}
             <div className="pt-3.5 border-t border-white/[0.08] flex flex-col gap-2.5">
               <div className="flex items-center justify-between gap-2 px-0.5">
-                <span className="text-[12px] font-medium text-[#F5F7FA]/55">Recent rooms</span>
+                <span className="text-[12px] font-medium text-[#F5F7FA]/56">Recent rooms</span>
                 <span className="font-mono-num text-[11px] font-semibold px-2 py-0.5 rounded-full bg-white/[0.07] border border-white/[0.09] text-[#F5F7FA]/75">
                   {recentRooms.length}
                 </span>
               </div>
 
               {recentRooms.length > 0 ? (
-                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
                   {recentRooms.map((code) => (
                     <RecentRoomChip
                       key={code}

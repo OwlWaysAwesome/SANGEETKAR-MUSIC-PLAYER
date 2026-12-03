@@ -441,11 +441,11 @@ const Sidebar: React.FC<SidebarProps> = ({
           </div>
         </div>
 
-        {/* Floating Frosted Segmented Tab Bar with Crisp Alabaster-White Active Pill */}
+        {/* Floating Frosted Segmented Tab Bar with Elevated Frosted-Slate Active Pill */}
         <div className="px-3 pt-3.5 pb-2.5 shrink-0">
           <div className="relative grid grid-cols-5 p-1 rounded-full bg-white/[0.045] border border-white/[0.08]">
             <div
-              className="absolute top-1 bottom-1 left-1 rounded-full bg-[#F2F5F8] border border-white/95 shadow-[0_8px_20px_rgba(4,7,11,0.34)] transition-transform duration-300"
+              className="absolute top-1 bottom-1 left-1 rounded-full bg-white/[0.12] border border-white/[0.16] shadow-[0_6px_18px_rgba(4,7,11,0.28),inset_0_1px_0_rgba(255,255,255,0.14)] transition-transform duration-300"
               style={{
                 width: 'calc(20% - 1.6px)',
                 transform: `translateX(calc(${Math.max(0, activeTabIndex)} * 100%))`,
@@ -465,17 +465,13 @@ const Sidebar: React.FC<SidebarProps> = ({
                   type="button"
                   onClick={() => onTabChange(tab.id)}
                   className={`relative z-10 flex items-center justify-center gap-1 py-1.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
-                    active ? 'text-[#0C1015] font-semibold' : 'text-[#F5F7FA]/58 hover:text-[#F5F7FA]'
+                    active ? 'text-[#F5F7FA] font-semibold' : 'text-[#F5F7FA]/54 hover:text-[#F5F7FA]/85'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5 shrink-0" />
                   <span className="truncate">{tab.label}</span>
                   {showDot && (
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                        active ? 'bg-[#0C1015]' : 'bg-[#F2F5F8]'
-                      }`}
-                    />
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#F5F7FA]/85 shrink-0" />
                   )}
                 </button>
               );
@@ -879,41 +875,47 @@ const Sidebar: React.FC<SidebarProps> = ({
               )}
 
               {/* Up Next / (Host-Only Requests) / Played Sub-Bar */}
-              <div className="flex items-center justify-between gap-1 px-1 pt-1">
-                <div className="flex items-center gap-1 flex-wrap">
+              <div className="flex items-center justify-between gap-1 px-1.5 pt-1 border-b border-white/[0.06]">
+                <div className="flex items-center gap-3.5 flex-wrap">
                   <button
                     type="button"
                     onClick={() => onQueueViewChange('upnext')}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
+                    className={`relative pb-2 pt-0.5 text-[11.5px] transition-colors cursor-pointer ${
                       queueView === 'upnext'
-                        ? 'bg-[#F2F5F8] text-[#0C1015] font-semibold shadow-[0_6px_14px_rgba(4,7,11,0.28)]'
-                        : 'text-[#F5F7FA]/58 hover:text-[#F5F7FA]'
+                        ? 'text-[#F5F7FA] font-semibold'
+                        : 'text-[#F5F7FA]/48 font-medium hover:text-[#F5F7FA]/80'
                     }`}
                   >
-                    Up Next <span className="font-mono-num opacity-70">{queue.length}</span>
+                    Up Next <span className="font-mono-num opacity-65 ml-0.5">{queue.length}</span>
+                    {queueView === 'upnext' && (
+                      <span
+                        className="absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-[#F5F7FA]/80"
+                        aria-hidden="true"
+                      />
+                    )}
                   </button>
 
                   {!allowGuestControl && (
                     <button
                       type="button"
                       onClick={() => onQueueViewChange('requests')}
-                      className={`px-2.5 py-1 rounded-full text-[11px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      className={`relative pb-2 pt-0.5 text-[11.5px] flex items-center gap-1.5 transition-colors cursor-pointer ${
                         queueView === 'requests'
-                          ? 'bg-[#F2F5F8] text-[#0C1015] font-semibold shadow-[0_6px_14px_rgba(4,7,11,0.28)]'
-                          : 'text-[#F5F7FA]/58 hover:text-[#F5F7FA]'
+                          ? 'text-[#F5F7FA] font-semibold'
+                          : 'text-[#F5F7FA]/48 font-medium hover:text-[#F5F7FA]/80'
                       }`}
                     >
                       <span>Requests</span>
                       {suggestions.length > 0 && (
-                        <span
-                          className={`font-mono-num text-[10px] font-semibold px-1.5 py-0.2 rounded-full ${
-                            queueView === 'requests'
-                              ? 'bg-[#0C1015] text-[#F5F7FA]'
-                              : 'bg-white/[0.14] text-[#F5F7FA]'
-                          }`}
-                        >
+                        <span className="font-mono-num text-[10px] font-semibold px-1.5 py-0.2 rounded-full bg-white/[0.12] text-[#F5F7FA]/90">
                           {suggestions.length}
                         </span>
+                      )}
+                      {queueView === 'requests' && (
+                        <span
+                          className="absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-[#F5F7FA]/80"
+                          aria-hidden="true"
+                        />
                       )}
                     </button>
                   )}
@@ -921,16 +923,22 @@ const Sidebar: React.FC<SidebarProps> = ({
                   <button
                     type="button"
                     onClick={() => onQueueViewChange('history')}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer ${
+                    className={`relative pb-2 pt-0.5 text-[11.5px] flex items-center gap-1 transition-colors cursor-pointer ${
                       queueView === 'history'
-                        ? 'bg-[#F2F5F8] text-[#0C1015] font-semibold shadow-[0_6px_14px_rgba(4,7,11,0.28)]'
-                        : 'text-[#F5F7FA]/58 hover:text-[#F5F7FA]'
+                        ? 'text-[#F5F7FA] font-semibold'
+                        : 'text-[#F5F7FA]/48 font-medium hover:text-[#F5F7FA]/80'
                     }`}
                   >
                     <History className="w-3 h-3" />
                     <span>Played</span>
                     {history.length > 0 && (
-                      <span className="font-mono-num opacity-70">{history.length}</span>
+                      <span className="font-mono-num opacity-65">{history.length}</span>
+                    )}
+                    {queueView === 'history' && (
+                      <span
+                        className="absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-[#F5F7FA]/80"
+                        aria-hidden="true"
+                      />
                     )}
                   </button>
                 </div>
@@ -939,7 +947,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                   <button
                     type="button"
                     onClick={onClearQueue}
-                    className="text-[11px] font-medium text-[#F5F7FA]/52 hover:text-rose-300 transition-colors cursor-pointer px-2 py-1 shrink-0"
+                    className="text-[11px] font-medium text-[#F5F7FA]/48 hover:text-rose-300 transition-colors cursor-pointer px-2 pb-2 pt-0.5 shrink-0"
                   >
                     Clear
                   </button>

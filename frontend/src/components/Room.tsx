@@ -503,7 +503,6 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
             loopMode={sync.loopMode}
             isShuffle={sync.isShuffle}
             showLyrics={showLyrics}
-            isSidebarOpen={isSidebarOpen}
             queueCount={sync.queue.length}
             suggestionCount={activeSuggestionCount}
             unreadChatCount={unreadChatCount}
@@ -520,7 +519,6 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
             onToggleShuffle={sync.toggleShuffle}
             onToggleLyrics={() => setShowLyrics((v) => !v)}
             onOpenChat={openChat}
-            onToggleSidebar={() => setIsSidebarOpen((v) => !v)}
             onVolumeChange={sync.setVolume}
             onToggleMute={sync.toggleMute}
             onForceResync={sync.forceResync}

@@ -638,8 +638,8 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                   }}
                   className={`px-3 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
                     deckMode === 'timeline'
-                      ? 'bg-[#F2F5F8] text-[#0C1015] shadow-xs'
-                      : 'text-[#F5F7FA]/60 hover:text-[#F5F7FA]'
+                      ? 'bg-white/[0.14] border border-white/[0.18] text-[#F5F7FA]'
+                      : 'text-[#F5F7FA]/58 hover:text-[#F5F7FA]'
                   }`}
                 >
                   Timeline
@@ -653,19 +653,13 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                   }}
                   className={`px-3 py-1 rounded-full text-[11px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
                     deckMode === 'requests'
-                      ? 'bg-[#F2F5F8] text-[#0C1015] shadow-xs'
-                      : 'text-[#F5F7FA]/60 hover:text-[#F5F7FA]'
+                      ? 'bg-white/[0.14] border border-white/[0.18] text-[#F5F7FA]'
+                      : 'text-[#F5F7FA]/58 hover:text-[#F5F7FA]'
                   }`}
                 >
                   <span>Requests</span>
                   {suggestions.length > 0 && (
-                    <span
-                      className={`font-mono-num text-[10px] font-semibold px-1.5 rounded-full ${
-                        deckMode === 'requests'
-                          ? 'bg-[#0C1015] text-[#F2F5F8]'
-                          : 'bg-[#F2F5F8] text-[#0C1015]'
-                      }`}
-                    >
+                    <span className="font-mono-num text-[10px] font-semibold px-1.5 rounded-full bg-white/[0.16] text-[#F5F7FA]">
                       {suggestions.length}
                     </span>
                   )}
@@ -684,7 +678,7 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                   aria-pressed={cardFlipped}
                   className={`h-7 px-2.5 rounded-full text-[11px] font-medium flex items-center gap-1.5 cursor-pointer transition-colors ${
                     cardFlipped
-                      ? 'bg-[#F2F5F8] text-[#0C1015]'
+                      ? 'bg-white/[0.14] border border-white/[0.18] text-[#F5F7FA]'
                       : 'glass-pill text-[#F5F7FA]/75 hover:text-[#F5F7FA]'
                   }`}
                   title={cardFlipped ? 'Flip card back to cover' : 'Flip center card for live lyrics'}
@@ -703,7 +697,7 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                   aria-pressed={vinylMode}
                   className={`h-7 px-2.5 rounded-full text-[11px] font-medium flex items-center gap-1.5 cursor-pointer transition-colors ${
                     vinylMode
-                      ? 'bg-[#F2F5F8] text-[#0C1015]'
+                      ? 'bg-white/[0.14] border border-white/[0.18] text-[#F5F7FA]'
                       : 'glass-pill text-[#F5F7FA]/75 hover:text-[#F5F7FA]'
                   }`}
                   title={vinylMode ? 'Hide vinyl record' : 'Toggle spinning vinyl record'}
@@ -742,29 +736,25 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
               />
             )}
 
-            {/* EMPTY TIMELINE STATE: Sculptural Dark Vinyl Disc + Dark Satin Frosted Sleeve */}
+            {/* EMPTY TIMELINE STATE: Sculptural Dark Vinyl Disc + Soft Top-Lit Frosted Sleeve */}
             {deckMode === 'timeline' && timeline.length === 0 ? (
               <div className="flex flex-col items-center text-center max-w-md px-4 z-10">
-                <div className="relative flex items-center justify-center mb-6">
-                  {/* Soft restrained misty studio backlight behind the sleeve */}
+                <div className="relative flex items-center justify-center mb-7">
+                  {/* Ambient mineral-mist studio backlight echoing the Home centerpiece */}
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute w-56 h-56 rounded-full opacity-75"
+                    className="pointer-events-none absolute w-72 h-72 sm:w-80 sm:h-80 rounded-full"
                     style={{
                       background:
-                        'radial-gradient(circle at 50% 45%, rgba(176, 196, 216, 0.16) 0%, transparent 70%)',
-                      filter: 'blur(28px)',
+                        'radial-gradient(circle at 50% 44%, rgba(186, 206, 226, 0.2) 0%, rgba(128, 152, 176, 0.08) 44%, transparent 72%)',
+                      filter: 'blur(36px)',
                     }}
                   />
 
                   <div className="relative flex items-center">
-                    <div className="spatial-monolith relative z-10 w-44 sm:w-52 rounded-[26px] p-3.5 flex flex-col gap-3">
-                      <div className="relative w-full aspect-square rounded-[18px] overflow-hidden bg-gradient-to-br from-[#1C232D] via-[#141A22] to-[#0E1319] border border-white/[0.08] flex items-center justify-center p-4">
+                    <div className="vinyl-sleeve-rim relative z-10 w-44 h-44 sm:w-52 sm:h-52 rounded-[26px] p-3 flex items-center justify-center">
+                      <div className="relative w-full h-full rounded-[19px] overflow-hidden bg-gradient-to-br from-[#1B222B] via-[#131921] to-[#0D1218] border border-white/[0.05] flex items-center justify-center p-4">
                         <SculpturalVinylHero bokeh={false} className="w-full h-full" />
-                      </div>
-                      <div className="flex items-center justify-center gap-1.5 text-[11px] font-medium text-[#F5F7FA]/60 pb-0.5">
-                        <BrandMark className="w-3.5 h-3.5 text-[#F5F7FA]" />
-                        <span>Sangeetkar</span>
                       </div>
                     </div>
                   </div>

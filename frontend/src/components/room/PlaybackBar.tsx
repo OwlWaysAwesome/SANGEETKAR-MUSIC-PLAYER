@@ -5,7 +5,6 @@ import {
   Loader2,
   MessageCircle,
   Mic2,
-  PanelRight,
   Pause,
   Play,
   Repeat,
@@ -36,7 +35,6 @@ interface PlaybackBarProps {
   loopMode: LoopMode;
   isShuffle: boolean;
   showLyrics: boolean;
-  isSidebarOpen: boolean;
   queueCount: number;
   suggestionCount: number;
   unreadChatCount: number;
@@ -53,7 +51,6 @@ interface PlaybackBarProps {
   onToggleShuffle: () => void;
   onToggleLyrics: () => void;
   onOpenChat: () => void;
-  onToggleSidebar: () => void;
   onVolumeChange: (val: number) => void;
   onToggleMute: () => void;
   onForceResync: () => void;
@@ -99,7 +96,6 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
   loopMode,
   isShuffle,
   showLyrics,
-  isSidebarOpen,
   queueCount,
   suggestionCount,
   unreadChatCount,
@@ -116,7 +112,6 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
   onToggleShuffle,
   onToggleLyrics,
   onOpenChat,
-  onToggleSidebar,
   onVolumeChange,
   onToggleMute,
   onForceResync,
@@ -295,12 +290,12 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
           </div>
 
           {/* Upper Strip: Track Identity + Waveform + Tabular Timestamps */}
-          <div className="flex items-center gap-3 pb-2.5 border-b border-white/[0.08]">
+          <div className="flex items-center gap-3 pb-2.5 border-b border-white/[0.045]">
             <button
               type="button"
               onClick={currentTrack ? onToggleLyrics : undefined}
               disabled={!currentTrack}
-              className="relative w-9 h-9 rounded-xl overflow-hidden bg-white/[0.06] ring-1 ring-white/[0.1] shrink-0 group cursor-pointer disabled:cursor-default"
+              className="relative w-9 h-9 rounded-xl overflow-hidden bg-white/[0.06] ring-1 ring-white/[0.08] shrink-0 group cursor-pointer disabled:cursor-default"
               title={currentTrack ? (showLyrics ? 'Return to 3D Deck' : 'Open Cinema Lyrics') : undefined}
             >
               {thumbnailUrl ? (
@@ -341,7 +336,7 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
             </button>
           </div>
 
-          {/* Lower Transport Row (Left: Volume | Center: Tactile Transport | Right: Lyrics, Chat, Panel) */}
+          {/* Lower Transport Row (Left: Volume | Center: Tactile Transport | Right: Lyrics, Chat) */}
           <div className="w-full grid grid-cols-[1fr_auto_1fr] items-center gap-4">
             {/* Left: Pointer-Draggable Volume Slider */}
             <div className="flex items-center gap-1.5 justify-start">
@@ -394,7 +389,7 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
               </div>
             </div>
 
-            {/* Center: Monochrome Transport Cluster with Luminous Alabaster Play Ring */}
+            {/* Center: Monochrome Transport Cluster with Sculpted Play Ring */}
             <div className="flex items-center gap-4 sm:gap-5">
               <button
                 type="button"
@@ -428,7 +423,7 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
                 type="button"
                 onClick={onTogglePlay}
                 disabled={!videoId || !canControl}
-                className="glass-play-ring w-11 h-11 rounded-full text-[#0C1015] flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-default"
+                className="glass-play-ring w-11 h-11 rounded-full flex items-center justify-center cursor-pointer disabled:cursor-default"
                 title={isPlaying ? 'Pause' : 'Play'}
                 aria-label={isPlaying ? 'Pause' : 'Play'}
               >
@@ -479,15 +474,15 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
               </button>
             </div>
 
-            {/* Right: Cinema Lyrics, Live Room Chat, Side Panel */}
+            {/* Right: Cinema Lyrics & Live Room Chat */}
             <div className="flex items-center justify-end gap-1.5">
               <button
                 type="button"
                 onClick={onToggleLyrics}
                 className={`tactile-icon relative w-9 h-9 rounded-full flex items-center justify-center cursor-pointer ${
                   showLyrics
-                    ? 'bg-[#F2F5F8] text-[#0C1015] shadow-xs'
-                    : 'text-[#F5F7FA]/65 hover:text-[#F5F7FA] hover:bg-white/[0.08]'
+                    ? 'bg-white/[0.14] border border-white/[0.18] text-[#F5F7FA]'
+                    : 'text-[#F5F7FA]/62 hover:text-[#F5F7FA] hover:bg-white/[0.08]'
                 }`}
                 title="Cinema lyrics"
                 aria-label="Toggle cinema lyrics"
@@ -499,32 +494,15 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
               <button
                 type="button"
                 onClick={onOpenChat}
-                className="relative tactile-icon w-9 h-9 rounded-full flex items-center justify-center text-[#F5F7FA]/65 hover:text-[#F5F7FA] hover:bg-white/[0.08] cursor-pointer"
+                className="relative tactile-icon w-9 h-9 rounded-full flex items-center justify-center text-[#F5F7FA]/62 hover:text-[#F5F7FA] hover:bg-white/[0.08] cursor-pointer"
                 title="Room chat"
                 aria-label="Open room chat"
               >
                 <MessageCircle className="w-[17px] h-[17px]" />
                 {unreadChatCount > 0 && (
-                  <span className="absolute top-1 right-1 min-w-[15px] h-[15px] px-1 rounded-full font-mono-num text-[9px] font-semibold bg-[#F2F5F8] text-[#0C1015] flex items-center justify-center ring-2 ring-[#151B22]">
+                  <span className="absolute top-1 right-1 min-w-[15px] h-[15px] px-1 rounded-full font-mono-num text-[9px] font-semibold bg-white/[0.18] border border-white/[0.2] text-[#F5F7FA] flex items-center justify-center ring-2 ring-[#151B22]">
                     {unreadChatCount > 9 ? '9+' : unreadChatCount}
                   </span>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={onToggleSidebar}
-                className={`relative tactile-icon w-9 h-9 rounded-full flex items-center justify-center cursor-pointer ${
-                  isSidebarOpen
-                    ? 'bg-[#F2F5F8] text-[#0C1015]'
-                    : 'text-[#F5F7FA]/65 hover:text-[#F5F7FA] hover:bg-white/[0.08]'
-                }`}
-                title={isSidebarOpen ? 'Hide side panel' : 'Open Queue, Chat and Room panel'}
-                aria-label="Toggle side panel"
-              >
-                <PanelRight className="w-[17px] h-[17px]" />
-                {suggestionCount > 0 && !isSidebarOpen && (
-                  <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#F2F5F8] ring-2 ring-[#151B22]" />
                 )}
               </button>
             </div>
@@ -573,7 +551,7 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
             )}
           </div>
 
-          <div className="w-8 h-8 rounded-lg overflow-hidden bg-white/[0.06] ring-1 ring-white/[0.1] shrink-0">
+          <div className="w-8 h-8 rounded-lg overflow-hidden bg-white/[0.06] ring-1 ring-white/[0.08] shrink-0">
             {thumbnailUrl ? (
               <img
                 src={thumbnailUrl}
@@ -640,7 +618,7 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
             type="button"
             onClick={onTogglePlay}
             disabled={!videoId || !canControl}
-            className="glass-play-ring w-14 h-14 rounded-full text-[#0C1015] flex items-center justify-center disabled:opacity-35"
+            className="glass-play-ring w-14 h-14 rounded-full flex items-center justify-center disabled:cursor-default"
             aria-label={isPlaying ? 'Pause' : 'Play'}
           >
             {isBuffering ? (
@@ -724,7 +702,7 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
             >
               <MessageCircle className="w-[17px] h-[17px]" />
               {unreadChatCount > 0 && (
-                <span className="absolute top-1.5 right-1 min-w-[14px] h-[14px] px-0.5 rounded-full font-mono-num text-[8.5px] font-semibold bg-[#F2F5F8] text-[#0C1015] flex items-center justify-center">
+                <span className="absolute top-1.5 right-1 min-w-[14px] h-[14px] px-0.5 rounded-full font-mono-num text-[8.5px] font-semibold bg-white/[0.18] border border-white/[0.2] text-[#F5F7FA] flex items-center justify-center">
                   {unreadChatCount > 9 ? '9+' : unreadChatCount}
                 </span>
               )}
@@ -735,7 +713,7 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
               onClick={onToggleLyrics}
               className={`tactile-icon w-9 h-9 rounded-full flex items-center justify-center ${
                 showLyrics
-                  ? 'bg-[#F2F5F8] text-[#0C1015]'
+                  ? 'bg-white/[0.14] border border-white/[0.18] text-[#F5F7FA]'
                   : 'text-[#F5F7FA]/65 hover:text-[#F5F7FA] hover:bg-white/[0.08]'
               }`}
               aria-label="Toggle cinema lyrics"

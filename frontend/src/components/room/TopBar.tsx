@@ -375,22 +375,24 @@ const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={onToggleSidebar}
-            className={`relative h-9 px-3 rounded-full flex items-center gap-1.5 text-xs font-medium cursor-pointer transition-all ${
+            className={`relative h-9 rounded-full flex items-center justify-center gap-1.5 text-xs font-medium cursor-pointer transition-all ${
               isSidebarOpen
-                ? 'bg-[#F2F5F8] text-[#0C1015] shadow-sm'
-                : 'glass-pill text-[#F5F7FA]/70 hover:text-[#F5F7FA]'
+                ? 'w-9 bg-white/[0.14] border border-white/[0.18] text-[#F5F7FA] shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]'
+                : queueCount > 0 || suggestionCount > 0
+                ? 'glass-pill px-3 text-[#F5F7FA]/72 hover:text-[#F5F7FA]'
+                : 'glass-pill w-9 text-[#F5F7FA]/72 hover:text-[#F5F7FA]'
             }`}
             title={isSidebarOpen ? 'Hide side panel' : 'Show Queue, Requests, Lyrics and People'}
             aria-label="Toggle side panel"
           >
             <PanelRight className="w-4 h-4" />
             {(queueCount > 0 || suggestionCount > 0) && !isSidebarOpen && (
-              <span className="font-mono-num text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-[#F2F5F8] text-[#0C1015]">
+              <span className="font-mono-num text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-white/[0.14] text-[#F5F7FA]">
                 {queueCount + suggestionCount}
               </span>
             )}
             {suggestionCount > 0 && !isSidebarOpen && (
-              <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-[#F2F5F8] ring-2 ring-[#0B0E12]" />
+              <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-[#F5F7FA] ring-2 ring-[#0B0E12]" />
             )}
           </button>
 
