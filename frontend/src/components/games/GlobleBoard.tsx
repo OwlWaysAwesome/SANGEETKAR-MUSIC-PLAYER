@@ -66,10 +66,9 @@ const GlobleBoard: React.FC<GlobleBoardProps> = ({
     [game.myGuesses]
   );
 
-  // Merge revealed country into globe display during round_reveal so players who ran out of guesses still see it highlighted emerald
+  // Merge revealed country into globe display whenever revealed (round reveal OR personal reveal/exhausted turn)
   const displayGuesses: GlobleGuess[] = useMemo(() => {
     if (
-      game.phase === 'round_reveal' &&
       game.revealedCountry &&
       !game.myGuesses.some((g) => g.countryCode === game.revealedCountry?.code)
     ) {
@@ -90,7 +89,7 @@ const GlobleBoard: React.FC<GlobleBoardProps> = ({
       ];
     }
     return game.myGuesses;
-  }, [game.phase, game.revealedCountry, game.myGuesses]);
+  }, [game.revealedCountry, game.myGuesses]);
 
   const suggestions = useMemo(() => searchClientCountries(query, 6), [query]);
 
@@ -105,7 +104,7 @@ const GlobleBoard: React.FC<GlobleBoardProps> = ({
 
   // Auto-rotate globe smoothly toward the latest private guess or revealed country
   useEffect(() => {
-    if (game.phase === 'round_reveal' && game.revealedCountry) {
+    if (game.revealedCountry && (game.phase === 'round_reveal' || game.myFinished)) {
       setFocusTarget({
         lat: game.revealedCountry.lat,
         lng: game.revealedCountry.lng,
@@ -129,7 +128,7 @@ const GlobleBoard: React.FC<GlobleBoardProps> = ({
         pulse: latest.tier === 'correct',
       });
     }
-  }, [game.myGuesses, game.phase, game.revealedCountry]);
+  }, [game.myGuesses, game.myFinished, game.phase, game.revealedCountry]);
 
   // Gently flash "Already guessed" and rotate globe to duplicate country
   useEffect(() => {
@@ -239,12 +238,12 @@ const GlobleBoard: React.FC<GlobleBoardProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          {game.phase === 'playing' && canControl && (
+          {game.phase === 'playing' && !game.myFinished && (
             <button
               type="button"
               onClick={onRevealAnswer}
               className="glass-pill h-8 px-3 rounded-full text-xs font-medium text-[#F5F7FA]/75 hover:text-[#F5F7FA] flex items-center gap-1.5 cursor-pointer"
-              title="Finish this round and reveal the mystery country for everyone"
+              title="Reveal the country for yourself and end your turn with 0 points"
             >
               <Eye className="w-3.5 h-3.5" />
               <span>Reveal</span>
@@ -399,10 +398,8 @@ const GlobleBoard: React.FC<GlobleBoardProps> = ({
                 guesses={displayGuesses}
                 focusTarget={focusTarget}
                 solvedCode={
-                  game.phase === 'round_reveal'
+                  game.phase === 'round_reveal' || game.myFinished
                     ? game.revealedCountry?.code ?? null
-                    : game.mySolved
-                    ? game.myGuesses.find((g) => g.tier === 'correct')?.countryCode ?? null
                     : null
                 }
               />
@@ -422,7 +419,7 @@ const GlobleBoard: React.FC<GlobleBoardProps> = ({
                 ))}
               </div>
 
-              {game.phase === 'playing' && !game.mySolved && closestGuess && (
+              {game.phase === 'playing' && !game.myFinished && closestGuess && (
                 <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/[0.05] border border-white/[0.09] text-[11px] text-[#F5F7FA]/85">
                   <span
                     className="w-2 h-2 rounded-full shrink-0"
@@ -508,6 +505,8 @@ const GlobleBoard: React.FC<GlobleBoardProps> = ({
                   >
                     {game.mySolved ? (
                       <Check className="w-4 h-4" />
+                    ) : game.myGaveUp ? (
+                      <Eye className="w-4 h-4" />
                     ) : (
                       <Clock className="w-4 h-4" />
                     )}
@@ -515,10 +514,12 @@ const GlobleBoard: React.FC<GlobleBoardProps> = ({
                   <div className="min-w-0">
                     <p className="text-[13px] font-semibold text-[#F5F7FA] truncate">
                       {game.mySolved
-                        ? `Found in ${game.myGuesses.length} ${
+                        ? `Found ${game.revealedCountry?.name || 'it'} in ${game.myGuesses.length} ${
                             game.myGuesses.length === 1 ? 'guess' : 'guesses'
                           }`
-                        : `Out of guesses (${game.maxGuesses} used)`}
+                        : game.myGaveUp
+                        ? `Answer was ${game.revealedCountry?.name || 'revealed'} · 0 pts`
+                        : `Out of guesses · Answer was ${game.revealedCountry?.name || 'hidden'}`}
                     </p>
                     <p className="font-mono-num text-[11px] text-[#F5F7FA]/55 mt-0.5">
                       Waiting for others · {finishedPlayersCount} of {game.playerProgress.length}{' '}
@@ -526,16 +527,6 @@ const GlobleBoard: React.FC<GlobleBoardProps> = ({
                     </p>
                   </div>
                 </div>
-
-                {canControl && (
-                  <button
-                    type="button"
-                    onClick={onRevealAnswer}
-                    className="glass-pill px-3.5 py-2 rounded-full text-xs font-medium text-[#F5F7FA]/85 hover:text-[#F5F7FA] shrink-0 cursor-pointer"
-                  >
-                    Reveal Round
-                  </button>
-                )}
               </div>
             ) : (
               <div className="relative">

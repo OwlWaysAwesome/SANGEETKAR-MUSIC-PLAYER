@@ -136,6 +136,7 @@ export interface GlobleClientState {
   guessesRemaining: number;
   mySolved: boolean;
   myFinished: boolean;
+  myGaveUp?: boolean;
   playerProgress: GloblePlayerProgress[];
   revealedCountry?: {
     code: string;

@@ -1769,7 +1769,7 @@ io.on('connection', (socket: Socket) => {
 
     if (gameManager.isChatSpoiler(roomId, cleanedText)) {
       socket.emit('game:error', {
-        message: 'Message hidden to avoid spoiling the active song.',
+        message: 'Message hidden to avoid spoiling the active game.',
       });
       return;
     }
@@ -1906,13 +1906,9 @@ io.on('connection', (socket: Socket) => {
     const roomId = data?.roomId?.trim().toLowerCase();
     const room = roomId ? roomManager.getRoom(roomId) : undefined;
     if (!room) return;
-    if (!roomManager.hasControlPermission(room, socket.id)) {
-      socket.emit('game:error', { message: 'Only the host can reveal the country in Host Only mode.' });
-      return;
-    }
     const sender = room.users.find((u) => u.socketId === socket.id);
     if (!sender) return;
-    gameManager.revealGlobleAnswer(room);
+    gameManager.revealGlobleAnswer(room, sender);
   });
 
   socket.on('game:globle_next', (data: { roomId: string }) => {

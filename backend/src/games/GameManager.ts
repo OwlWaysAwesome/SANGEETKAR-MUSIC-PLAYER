@@ -60,6 +60,7 @@ interface InternalGloblePlayerBoard {
   guesses: GlobleGuess[];
   solved: boolean;
   finished: boolean;
+  gaveUp?: boolean;
   pointsEarned: number;
 }
 
@@ -288,18 +289,24 @@ export class GameManager {
         guessesRemaining: Math.max(0, active.maxGuesses - myGuesses.length),
         mySolved,
         myFinished,
+        myGaveUp: Boolean(myBoard?.gaveUp),
         playerProgress: Array.from(progressMap.values()),
         standings: sortedStandings,
         startedAt: active.startedAt,
       };
 
-      if (isRevealed) {
+      // Strictly per-viewer reveal: only show the country to THIS player once they finish/reveal
+      // OR once the entire round is revealed for everyone. Never leaks to players still guessing!
+      if (isRevealed || myFinished) {
         payload.revealedCountry = {
           code: active.target.code,
           name: active.target.name,
           lat: active.target.lat,
           lng: active.target.lng,
         };
+      }
+
+      if (isRevealed) {
         const results: GloblePlayerRoundResult[] = Array.from(active.playerBoards.values())
           .map((b) => ({
             userId: b.user.userId,
@@ -704,16 +711,38 @@ export class GameManager {
   }
 
   /**
-   * Reveal / Finish current Globle round early (permission-gated by canControl).
-   * Unfinished players receive 0 points for this round and everyone sees the answer & round results.
+   * Personal Reveal / Give Up for a single player in Globle.
+   * Ends ONLY this player's turn with 0 points and reveals the hidden country strictly to them,
+   * while all other players keep guessing undisturbed. Transitions the round to 'round_reveal'
+   * only once every connected player has finished.
    */
-  revealGlobleAnswer(room: Room): boolean {
+  revealGlobleAnswer(room: Room, user: User): boolean {
     const session = this.sessions.get(room.id);
     if (!session || session.activeGame?.type !== 'globle') return false;
     const game = session.activeGame;
     if (game.phase !== 'playing') return false;
 
-    this.finalizeGlobleRound(room, session, game);
+    const board = this.ensureGloblePlayerBoard(game, user);
+    if (board.finished) return false;
+
+    board.solved = false;
+    board.finished = true;
+    board.gaveUp = true;
+    board.pointsEarned = 0;
+
+    const allFinished =
+      room.users.length > 0 &&
+      room.users.every((u) => game.playerBoards.get(u.id)?.finished === true);
+
+    if (allFinished) {
+      this.finalizeGlobleRound(room, session, game);
+    } else {
+      // Sync personalized state to each user:
+      // - This player receives myFinished: true, myGaveUp: true, and revealedCountry
+      // - Other unfinished players only see this player marked Done in playerProgress (zero spoiler!)
+      this.callbacks.onSyncRoomGameState(room);
+    }
+
     return true;
   }
 
@@ -1598,8 +1627,18 @@ export class GameManager {
 
   isChatSpoiler(roomId: string, text: string): boolean {
     const active = this.sessions.get(roomId)?.activeGame;
+    if (!active) return false;
+
+    if (active.type === 'globle' && active.phase === 'playing') {
+      const direct = resolveCountryInput(text);
+      if (direct && direct.code === active.target.code) return true;
+      const normText = normalizeText(text);
+      const normTarget = normalizeText(active.target.name);
+      if (normTarget.length >= 4 && normText.includes(normTarget)) return true;
+      return false;
+    }
+
     if (
-      !active ||
       active.type !== 'guess_the_song' ||
       active.phase !== 'playing' ||
       !active.currentRound
