@@ -389,6 +389,10 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
   };
 
   const activeSuggestionCount = sync.allowGuestControl ? 0 : sync.suggestions.length;
+  const leaderboardLeaderId =
+    game.leaderboard.length > 0 && game.leaderboard[0].totalScore > 0
+      ? game.leaderboard[0].userId
+      : null;
   const mysteryTitle =
     game.gameState?.type === 'guess_the_song' &&
     game.gameState.phase === 'reveal' &&
@@ -529,10 +533,12 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
               audioPlaying={game.gtsAudioPlaying}
               autoplayBlocked={game.gtsAudioAutoplayBlocked}
               lastGuessFeedback={game.lastGtsGuessFeedback}
+              lastChoiceFeedback={game.lastGtsChoiceFeedback}
               onUnlockAudio={game.unlockGameAudio}
               onSubmitGuess={game.submitGtsGuess}
+              onSubmitChoice={game.submitGtsChoice}
               onSkipRound={game.skipGtsRound}
-              onPlayAgain={(poolId, rounds) => game.startGuessTheSong(poolId, rounds)}
+              onPlayAgain={(opts) => game.startGuessTheSong(opts)}
               onBackToDeck={() => setIsPeekingDeck(true)}
               onEndGame={game.endGame}
             />
@@ -670,6 +676,7 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
           users={sync.users}
           gameState={game.gameState}
           gameLeaderboard={game.leaderboard}
+          leaderboardLeaderId={leaderboardLeaderId}
           isGtsMasked={isGtsActive}
           isPeekingDeck={isPeekingDeck}
           onReturnToGame={() => setIsPeekingDeck(false)}
@@ -677,8 +684,8 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
             game.startGloble();
             setSidebarTab('games');
           }}
-          onStartGuessTheSong={(poolId, rounds, customUrl) => {
-            game.startGuessTheSong(poolId, rounds, customUrl);
+          onStartGuessTheSong={(opts) => {
+            game.startGuessTheSong(opts);
             setSidebarTab('games');
           }}
           onEndGame={game.endGame}

@@ -17,6 +17,7 @@ import {
   Plus,
   Reply,
   Send,
+  Shield,
   Smile,
   SmilePlus,
   Sparkles,
@@ -43,6 +44,7 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { BACKEND_URL } from '../../config';
 import { useLenisScroll } from '../../hooks/useLenisScroll';
+import type { StartGtsOptions } from '../../hooks/useGameSync';
 import LyricsPanel from '../LyricsPanel';
 import EmojiPicker from '../EmojiPicker';
 import GamesDrawerPanel from '../games/GamesDrawerPanel';
@@ -52,7 +54,6 @@ import type {
   ChatMessage,
   ClientGameState,
   GameLeaderboardEntry,
-  GtsPoolId,
   RoomUser,
   SavedPlaylist,
   Track,
@@ -91,11 +92,12 @@ interface SidebarProps {
   users: RoomUser[];
   gameState: ClientGameState | null;
   gameLeaderboard: GameLeaderboardEntry[];
+  leaderboardLeaderId: string | null;
   isGtsMasked: boolean;
   isPeekingDeck: boolean;
   onReturnToGame: () => void;
   onStartGloble: () => void;
-  onStartGuessTheSong: (poolId: GtsPoolId, rounds: number, customUrl?: string) => void;
+  onStartGuessTheSong: (opts: StartGtsOptions) => void;
   onEndGame: () => void;
   onTogglePlay: () => void;
   onPlayTrack: (track: Track) => void;
@@ -255,6 +257,7 @@ const Sidebar: React.FC<SidebarProps> = ({
   users,
   gameState,
   gameLeaderboard,
+  leaderboardLeaderId,
   isGtsMasked,
   isPeekingDeck,
   onReturnToGame,
@@ -588,7 +591,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                       >
                         {!grouped && (
                           <div
-                            className={`flex items-center gap-1.5 mb-1 px-1 ${
+                            className={`flex items-end gap-1.5 mb-1 px-1 ${
                               isSelf ? 'flex-row-reverse' : 'flex-row'
                             }`}
                           >
@@ -597,21 +600,38 @@ const Sidebar: React.FC<SidebarProps> = ({
                                 <img
                                   src={msg.avatar}
                                   alt={msg.username}
-                                  className="w-4 h-4 rounded-full object-cover ring-1 ring-white/15 shrink-0"
+                                  className="w-4 h-4 rounded-full object-cover ring-1 ring-white/15 shrink-0 mb-0.5"
                                 />
                               ) : (
                                 <span
-                                  className="w-4 h-4 rounded-full flex items-center justify-center text-[8px] font-semibold text-white shrink-0"
+                                  className="w-4 h-4 rounded-full flex items-center justify-center text-[8px] font-semibold text-white shrink-0 mb-0.5"
                                   style={{ backgroundColor: msg.avatarColor || '#5D7B93' }}
                                 >
                                   {(msg.username || 'L').slice(0, 1).toUpperCase()}
                                 </span>
                               ))}
-                            <span className="text-[11px] font-medium text-[#F5F7FA]/88 flex items-center gap-1">
-                              <span>{isSelf ? 'You' : msg.username}</span>
-                              {msg.isHost && <Crown className="w-2.5 h-2.5 text-amber-300" />}
-                            </span>
-                            <span className="font-mono-num text-[9.5px] text-[#F5F7FA]/40">
+                            <div
+                              className={`flex flex-col ${
+                                isSelf ? 'items-end' : 'items-start'
+                              }`}
+                            >
+                              {leaderboardLeaderId === msg.userId && (
+                                <Crown
+                                  className="w-3 h-3 text-amber-300 fill-amber-300/25 -mb-0.5"
+                                  aria-label="Room leaderboard leader"
+                                />
+                              )}
+                              <span className="text-[11px] font-medium text-[#F5F7FA]/88 flex items-center gap-1">
+                                <span>{isSelf ? 'You' : msg.username}</span>
+                                {msg.isHost && (
+                                  <Shield
+                                    className="w-2.5 h-2.5 text-[#8FA3B8]"
+                                    aria-label="Room host"
+                                  />
+                                )}
+                              </span>
+                            </div>
+                            <span className="font-mono-num text-[9.5px] text-[#F5F7FA]/40 pb-0.5">
                               {formatChatTime(msg.timestamp)}
                             </span>
                           </div>
@@ -1340,10 +1360,15 @@ const Sidebar: React.FC<SidebarProps> = ({
             <div className="px-3.5 pb-4 flex flex-col gap-2">
               {users.map((u) => {
                 const isSelf = identity?.id === u.id;
+                const isChampion = Boolean(leaderboardLeaderId && u.id === leaderboardLeaderId);
                 return (
                   <div
                     key={u.socketId || u.id}
-                    className="flex items-center gap-3 p-2.5 rounded-2xl bg-white/[0.05] border border-white/[0.09]"
+                    className={`flex items-center gap-3 p-2.5 rounded-2xl border ${
+                      isChampion
+                        ? 'bg-white/[0.075] border-amber-300/25'
+                        : 'bg-white/[0.05] border-white/[0.09]'
+                    }`}
                   >
                     <div className="relative shrink-0">
                       {u.avatar ? (
@@ -1364,15 +1389,30 @@ const Sidebar: React.FC<SidebarProps> = ({
                     </div>
 
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <p className="text-[13px] font-medium text-[#F5F7FA] truncate">{u.username}</p>
-                        {isSelf && (
-                          <span className="text-[10px] text-[#F5F7FA]/45">(You)</span>
+                      <div className="flex flex-col items-start">
+                        {isChampion && (
+                          <Crown
+                            className="w-3.5 h-3.5 text-amber-300 fill-amber-300/25 -mb-0.5"
+                            aria-label="Room leaderboard leader"
+                          />
                         )}
+                        <div className="flex items-center gap-1.5 max-w-full">
+                          <p className="text-[13px] font-medium text-[#F5F7FA] truncate">
+                            {u.username}
+                          </p>
+                          {isSelf && (
+                            <span className="text-[10px] text-[#F5F7FA]/45 shrink-0">(You)</span>
+                          )}
+                        </div>
                       </div>
                       <p className="text-[11px] text-[#F5F7FA]/54 flex items-center gap-1 mt-0.5">
-                        {u.isHost && <Crown className="w-3 h-3 text-amber-300" />}
-                        <span>{u.isHost ? 'Host' : u.isGuest ? 'Guest listener' : 'Listener'}</span>
+                        {u.isHost && <Shield className="w-3 h-3 text-[#8FA3B8]" />}
+                        <span>
+                          {u.isHost ? 'Host' : u.isGuest ? 'Guest listener' : 'Listener'}
+                        </span>
+                        {isChampion && (
+                          <span className="text-amber-200/85">· Leaderboard #1</span>
+                        )}
                       </p>
                     </div>
 
@@ -1385,10 +1425,10 @@ const Sidebar: React.FC<SidebarProps> = ({
                               onTransferHost(u.socketId);
                             }
                           }}
-                          className="text-[11px] px-2 py-1 rounded-full bg-amber-400/14 hover:bg-amber-400/22 text-amber-200 border border-amber-400/25 flex items-center gap-1 transition-colors cursor-pointer"
+                          className="glass-pill text-[11px] px-2 py-1 rounded-full text-[#F5F7FA]/85 flex items-center gap-1 transition-colors cursor-pointer"
                           title={`Make ${u.username} the room host`}
                         >
-                          <Crown className="w-3 h-3" />
+                          <Shield className="w-3 h-3 text-[#8FA3B8]" />
                           <span>Host</span>
                         </button>
                         <button
@@ -1573,6 +1613,7 @@ const Sidebar: React.FC<SidebarProps> = ({
             <GamesDrawerPanel
               gameState={gameState}
               leaderboard={gameLeaderboard}
+              leaderboardLeaderId={leaderboardLeaderId}
               canControl={canControl}
               isPeekingDeck={isPeekingDeck}
               onReturnToGame={onReturnToGame}

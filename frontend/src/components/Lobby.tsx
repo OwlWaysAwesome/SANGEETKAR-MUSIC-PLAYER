@@ -62,6 +62,9 @@ const Lobby: React.FC = () => {
       const res = await fetch(`${BACKEND_URL}/api/rooms`, {
         method: 'POST',
         headers,
+        body: JSON.stringify({
+          guestId: identity?.isGuest ? identity.id : undefined,
+        }),
       });
       if (res.ok) {
         const data = await res.json();

@@ -231,7 +231,8 @@ const GlobleGlobeCanvas: React.FC<GlobleGlobeCanvasProps> = ({
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
         const w = st.width;
         const h = st.height;
-        const radius = (Math.min(w, h) * 0.455) * st.zoom;
+        const radius = (Math.min(w, h) * 0.445) * st.zoom;
+        const visibleRadius = Math.min(radius, Math.min(w, h) * 0.475);
         const cx = w / 2;
         const cy = h / 2;
 
@@ -251,23 +252,23 @@ const GlobleGlobeCanvas: React.FC<GlobleGlobeCanvasProps> = ({
         const halo = ctx.createRadialGradient(
           cx,
           cy,
-          radius * 0.88,
+          visibleRadius * 0.88,
           cx,
           cy,
-          radius * 1.08
+          visibleRadius * 1.05
         );
         halo.addColorStop(0, 'rgba(143, 163, 184, 0.11)');
         halo.addColorStop(0.65, 'rgba(143, 163, 184, 0.03)');
         halo.addColorStop(1, 'rgba(11, 14, 18, 0)');
         ctx.beginPath();
-        ctx.arc(cx, cy, radius * 1.08, 0, Math.PI * 2);
+        ctx.arc(cx, cy, visibleRadius * 1.05, 0, Math.PI * 2);
         ctx.fillStyle = halo;
         ctx.fill();
 
-        // Clip inside sphere for crisp edges
+        // Clip inside circular lens for crisp unclipped edges at any zoom level
         ctx.save();
         ctx.beginPath();
-        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+        ctx.arc(cx, cy, visibleRadius, 0, Math.PI * 2);
         ctx.clip();
 
         // Deep Obsidian Ocean Sphere (top-left subtle mineral light)
@@ -352,12 +353,12 @@ const GlobleGlobeCanvas: React.FC<GlobleGlobeCanvasProps> = ({
 
         // Subtle inner edge vignette for 3D spherical depth
         const innerShade = ctx.createRadialGradient(
-          cx - radius * 0.16,
-          cy - radius * 0.16,
-          radius * 0.62,
+          cx - visibleRadius * 0.16,
+          cy - visibleRadius * 0.16,
+          visibleRadius * 0.62,
           cx,
           cy,
-          radius
+          visibleRadius
         );
         innerShade.addColorStop(0, 'rgba(0, 0, 0, 0)');
         innerShade.addColorStop(0.84, 'rgba(6, 9, 13, 0.24)');
@@ -367,10 +368,15 @@ const GlobleGlobeCanvas: React.FC<GlobleGlobeCanvasProps> = ({
 
         ctx.restore();
 
-        // Crisp top-lit satin glass rim around the sphere
+        // Crisp top-lit satin glass rim around the sphere lens
         ctx.beginPath();
-        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-        const rimGrad = ctx.createLinearGradient(cx - radius, cy - radius, cx + radius, cy + radius);
+        ctx.arc(cx, cy, visibleRadius, 0, Math.PI * 2);
+        const rimGrad = ctx.createLinearGradient(
+          cx - visibleRadius,
+          cy - visibleRadius,
+          cx + visibleRadius,
+          cy + visibleRadius
+        );
         rimGrad.addColorStop(0, 'rgba(245, 247, 250, 0.24)');
         rimGrad.addColorStop(0.45, 'rgba(245, 247, 250, 0.08)');
         rimGrad.addColorStop(1, 'rgba(255, 255, 255, 0.03)');

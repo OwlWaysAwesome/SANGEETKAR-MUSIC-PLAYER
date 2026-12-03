@@ -2,7 +2,9 @@ import React, { useState } from 'react';
 import {
   Check,
   ChevronRight,
+  Clock,
   Compass,
+  Crown,
   Disc3,
   Globe,
   Link2,
@@ -10,20 +12,25 @@ import {
   Play,
   Trophy,
 } from 'lucide-react';
+import type { StartGtsOptions } from '../../hooks/useGameSync';
 import type {
   ClientGameState,
   GameLeaderboardEntry,
+  GtsAnswerMode,
+  GtsDifficulty,
+  GtsGuessTarget,
   GtsPoolId,
 } from '../../types/room';
 
 interface GamesDrawerPanelProps {
   gameState: ClientGameState | null;
   leaderboard: GameLeaderboardEntry[];
+  leaderboardLeaderId: string | null;
   canControl: boolean;
   isPeekingDeck: boolean;
   onReturnToGame: () => void;
   onStartGloble: () => void;
-  onStartGuessTheSong: (poolId: GtsPoolId, rounds: number, customUrl?: string) => void;
+  onStartGuessTheSong: (opts: StartGtsOptions) => void;
   onEndGame: () => void;
 }
 
@@ -39,9 +46,55 @@ const CURATED_POOLS: { id: GtsPoolId; label: string }[] = [
   { id: 'custom', label: 'Custom Playlist' },
 ];
 
+const DIFFICULTY_PRESETS: {
+  id: Exclude<GtsDifficulty, 'custom'>;
+  label: string;
+  hint: string;
+  answerMode: GtsAnswerMode;
+  guessTarget: GtsGuessTarget;
+}[] = [
+  {
+    id: 'easy',
+    label: 'Easy',
+    hint: 'Multiple choice · Song titles only',
+    answerMode: 'multiple_choice',
+    guessTarget: 'title',
+  },
+  {
+    id: 'medium',
+    label: 'Medium',
+    hint: 'Multiple choice · Mixed titles & artists',
+    answerMode: 'multiple_choice',
+    guessTarget: 'mixed',
+  },
+  {
+    id: 'hard',
+    label: 'Hard',
+    hint: 'Type manually · Both artist & song',
+    answerMode: 'manual',
+    guessTarget: 'both',
+  },
+];
+
+function inferDifficulty(
+  answerMode: GtsAnswerMode,
+  guessTarget: GtsGuessTarget
+): GtsDifficulty {
+  if (answerMode === 'multiple_choice' && guessTarget === 'title') return 'easy';
+  if (
+    answerMode === 'multiple_choice' &&
+    (guessTarget === 'mixed' || guessTarget === 'both')
+  ) {
+    return 'medium';
+  }
+  if (answerMode === 'manual' && guessTarget === 'both') return 'hard';
+  return 'custom';
+}
+
 const GamesDrawerPanel: React.FC<GamesDrawerPanelProps> = ({
   gameState,
   leaderboard,
+  leaderboardLeaderId,
   canControl,
   isPeekingDeck,
   onReturnToGame,
@@ -52,13 +105,121 @@ const GamesDrawerPanel: React.FC<GamesDrawerPanelProps> = ({
   const [gtsExpanded, setGtsExpanded] = useState(false);
   const [selectedPool, setSelectedPool] = useState<GtsPoolId>('global-hits');
   const [selectedRounds, setSelectedRounds] = useState<number>(10);
+  const [answerMode, setAnswerMode] = useState<GtsAnswerMode>('multiple_choice');
+  const [guessTarget, setGuessTarget] = useState<GtsGuessTarget>('mixed');
   const [customUrl, setCustomUrl] = useState('');
+
+  const activeDifficulty = inferDifficulty(answerMode, guessTarget);
+
+  const handleSelectDifficulty = (preset: (typeof DIFFICULTY_PRESETS)[number]) => {
+    setAnswerMode(preset.answerMode);
+    setGuessTarget(preset.guessTarget);
+  };
+
+  const handleSelectAnswerMode = (mode: GtsAnswerMode) => {
+    setAnswerMode(mode);
+    if (mode === 'multiple_choice' && guessTarget === 'both') {
+      setGuessTarget('mixed');
+    } else if (mode === 'manual' && guessTarget === 'mixed') {
+      setGuessTarget('both');
+    }
+  };
+
+  const handleSelectTarget = (target: 'title' | 'artist' | 'both') => {
+    if (target === 'both') {
+      setGuessTarget(answerMode === 'multiple_choice' ? 'mixed' : 'both');
+    } else {
+      setGuessTarget(target);
+    }
+  };
 
   const handleLaunchGts = (e: React.FormEvent) => {
     e.preventDefault();
     if (!canControl) return;
     if (selectedPool === 'custom' && !customUrl.trim()) return;
-    onStartGuessTheSong(selectedPool, selectedRounds, customUrl.trim() || undefined);
+    onStartGuessTheSong({
+      poolId: selectedPool,
+      rounds: selectedRounds,
+      difficulty: activeDifficulty,
+      answerMode,
+      guessTarget,
+      customPlaylistUrl: customUrl.trim() || undefined,
+    });
+  };
+
+  const renderLeaderboardSection = (compact = false) => {
+    if (leaderboard.length === 0) return null;
+    return (
+      <div
+        className={
+          compact
+            ? 'flex flex-col gap-1.5 pt-2 border-t border-white/[0.07]'
+            : 'rounded-[20px] bg-white/[0.04] border border-white/[0.08] p-3.5 flex flex-col gap-2'
+        }
+      >
+        <div className="flex items-center justify-between px-1">
+          <div className="flex items-center gap-1.5">
+            <Trophy className="w-3.5 h-3.5 text-[#8FA3B8]" />
+            <span className="text-xs font-semibold text-[#F5F7FA]">
+              Room Leaderboard
+            </span>
+          </div>
+          {!compact && (
+            <span className="font-mono-num text-[10.5px] text-[#F5F7FA]/48">
+              Session Points
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-col gap-1">
+          {leaderboard.slice(0, 6).map((entry, idx) => {
+            const isChampion = leaderboardLeaderId === entry.userId;
+            return (
+              <div
+                key={entry.userId}
+                className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl border ${
+                  isChampion
+                    ? 'bg-white/[0.075] border-amber-300/25'
+                    : 'bg-white/[0.035] border-transparent'
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="font-mono-num text-[11px] font-semibold text-[#F5F7FA]/50 w-4">
+                    {idx + 1}
+                  </span>
+                  {!compact &&
+                    (entry.avatar ? (
+                      <img
+                        src={entry.avatar}
+                        alt={entry.username}
+                        className="w-5 h-5 rounded-full object-cover ring-1 ring-white/15 shrink-0"
+                      />
+                    ) : (
+                      <span
+                        className="w-5 h-5 rounded-full flex items-center justify-center text-[9px] font-semibold text-white shrink-0"
+                        style={{ backgroundColor: entry.avatarColor || '#5D7B93' }}
+                      >
+                        {entry.username.slice(0, 1).toUpperCase()}
+                      </span>
+                    ))}
+                  <div className="flex flex-col items-start min-w-0">
+                    {isChampion && (
+                      <Crown className="w-3 h-3 text-amber-300 fill-amber-300/25 -mb-0.5" />
+                    )}
+                    <span className="text-[12px] font-medium text-[#F5F7FA] truncate">
+                      {entry.username}
+                    </span>
+                  </div>
+                </div>
+                <span className="font-mono-num text-[11.5px] font-semibold text-[#F5F7FA] shrink-0">
+                  {entry.totalScore.toLocaleString()} pts
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
   };
 
   // ============================================================================
@@ -80,91 +241,170 @@ const GamesDrawerPanel: React.FC<GamesDrawerPanelProps> = ({
           </button>
         )}
 
-        {/* Active Globle: Live-sorted Closest Guesses list */}
+        {/* Active Globle: Private Guesses + Spoiler-Free Room Status + 3-Round Standings */}
         {gameState.type === 'globle' && (
-          <div className="flex flex-col gap-2">
-            <div className="flex items-center justify-between px-1">
-              <div className="flex items-center gap-1.5">
-                <Compass className="w-3.5 h-3.5 text-[#8FA3B8]" />
-                <span className="text-xs font-semibold text-[#F5F7FA]">
-                  Closest Guesses
-                </span>
-              </div>
-              <span className="font-mono-num text-[11px] text-[#F5F7FA]/50">
-                Round {gameState.roundNumber}
-              </span>
-            </div>
+          <div className="flex flex-col gap-3">
+            {/* Your Private Guesses */}
+            {gameState.phase !== 'finished' && (
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center justify-between px-1">
+                  <div className="flex items-center gap-1.5">
+                    <Compass className="w-3.5 h-3.5 text-[#8FA3B8]" />
+                    <span className="text-xs font-semibold text-[#F5F7FA]">
+                      Your Guesses
+                    </span>
+                  </div>
+                  <span className="font-mono-num text-[11px] text-[#F5F7FA]/55">
+                    {gameState.myGuesses.length} of {gameState.maxGuesses}
+                  </span>
+                </div>
 
-            {gameState.guesses.length === 0 ? (
-              <div className="rounded-2xl bg-white/[0.04] border border-white/[0.08] p-5 text-center">
-                <p className="text-xs font-medium text-[#F5F7FA]/80">No guesses yet</p>
-                <p className="text-[11px] text-[#F5F7FA]/48 mt-1 leading-relaxed">
-                  Type any country below the globe to start narrowing down the hidden nation.
-                </p>
-              </div>
-            ) : (
-              <div className="flex flex-col gap-1.5">
-                {gameState.guesses.map((g) => (
-                  <div
-                    key={g.countryCode}
-                    className={`flex items-center justify-between gap-2.5 px-3 py-2 rounded-2xl border ${
-                      g.tier === 'correct'
-                        ? 'bg-emerald-400/10 border-emerald-400/30'
-                        : 'bg-white/[0.04] border-white/[0.08]'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span
-                        className="w-2.5 h-2.5 rounded-full shrink-0"
-                        style={{ backgroundColor: g.colorHex }}
-                      />
-                      <div className="min-w-0">
-                        <p className="text-[12.5px] font-medium text-[#F5F7FA] truncate leading-snug">
-                          {g.countryName}
-                        </p>
-                        <div className="flex items-center gap-1.5 mt-0.5">
-                          {g.guessedBy.avatar ? (
-                            <img
-                              src={g.guessedBy.avatar}
-                              alt={g.guessedBy.username}
-                              className="w-3.5 h-3.5 rounded-full object-cover shrink-0"
-                            />
-                          ) : (
-                            <span
-                              className="w-3.5 h-3.5 rounded-full flex items-center justify-center text-[7px] font-semibold text-white shrink-0"
-                              style={{
-                                backgroundColor: g.guessedBy.avatarColor || '#5D7B93',
-                              }}
-                            >
-                              {g.guessedBy.username.slice(0, 1).toUpperCase()}
-                            </span>
-                          )}
-                          <span className="text-[10.5px] text-[#F5F7FA]/52 truncate">
-                            {g.guessedBy.username}
+                {gameState.myGuesses.length === 0 ? (
+                  <div className="rounded-2xl bg-white/[0.04] border border-white/[0.08] p-4 text-center">
+                    <p className="text-xs font-medium text-[#F5F7FA]/80">
+                      Private board ready
+                    </p>
+                    <p className="text-[11px] text-[#F5F7FA]/48 mt-1 leading-relaxed">
+                      Everyone guesses the same country privately. Others cannot see your guesses until the round ends.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-1.5">
+                    {gameState.myGuesses.map((g) => (
+                      <div
+                        key={g.countryCode}
+                        className={`flex items-center justify-between gap-2.5 px-3 py-2 rounded-2xl border ${
+                          g.tier === 'correct'
+                            ? 'bg-emerald-400/10 border-emerald-400/30'
+                            : 'bg-white/[0.04] border-white/[0.08]'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: g.colorHex }}
+                          />
+                          <span className="text-[12.5px] font-medium text-[#F5F7FA] truncate">
+                            {g.countryName}
                           </span>
                         </div>
-                      </div>
-                    </div>
 
+                        <span
+                          className={`font-mono-num text-[11.5px] font-semibold shrink-0 ${
+                            g.tier === 'correct'
+                              ? 'text-emerald-300'
+                              : g.isAdjacent
+                              ? 'text-[#E05245]'
+                              : 'text-[#F5F7FA]/82'
+                          }`}
+                        >
+                          {g.tier === 'correct'
+                            ? 'Found'
+                            : g.isAdjacent
+                            ? 'Adjacent'
+                            : `${g.distanceKm.toLocaleString()} km`}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* During Playing: Spoiler-free Room Progress */}
+            {gameState.phase === 'playing' && gameState.playerProgress.length > 0 && (
+              <div className="flex flex-col gap-1.5 pt-2 border-t border-white/[0.07]">
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-xs font-semibold text-[#F5F7FA]">
+                    Room Progress
+                  </span>
+                  <span className="font-mono-num text-[10.5px] text-[#F5F7FA]/48">
+                    Round {gameState.roundNumber} of {gameState.totalRounds}
+                  </span>
+                </div>
+                {gameState.playerProgress.map((p) => (
+                  <div
+                    key={p.userId}
+                    className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-white/[0.035]"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      {p.avatar ? (
+                        <img
+                          src={p.avatar}
+                          alt={p.username}
+                          className="w-5 h-5 rounded-full object-cover ring-1 ring-white/15 shrink-0"
+                        />
+                      ) : (
+                        <span
+                          className="w-5 h-5 rounded-full flex items-center justify-center text-[9px] font-semibold text-white shrink-0"
+                          style={{ backgroundColor: p.avatarColor || '#5D7B93' }}
+                        >
+                          {p.username.slice(0, 1).toUpperCase()}
+                        </span>
+                      )}
+                      <span className="text-[12px] font-medium text-[#F5F7FA]/88 truncate">
+                        {p.username}
+                      </span>
+                    </div>
                     <span
-                      className={`font-mono-num text-[11.5px] font-semibold shrink-0 ${
-                        g.tier === 'correct'
-                          ? 'text-emerald-300'
-                          : g.isAdjacent
-                          ? 'text-[#E05245]'
-                          : 'text-[#F5F7FA]/82'
+                      className={`text-[10.5px] font-medium flex items-center gap-1 shrink-0 ${
+                        p.finished ? 'text-emerald-300' : 'text-[#F5F7FA]/45'
                       }`}
                     >
-                      {g.tier === 'correct'
-                        ? gameState.revealedByGiveUp
-                          ? 'Revealed'
-                          : 'Found'
-                        : g.isAdjacent
-                        ? 'Adjacent'
-                        : `${g.distanceKm.toLocaleString()} km`}
+                      {p.finished ? (
+                        <>
+                          <Check className="w-3 h-3" />
+                          <span>Done</span>
+                        </>
+                      ) : (
+                        <>
+                          <Clock className="w-3 h-3" />
+                          <span>Guessing</span>
+                        </>
+                      )}
                     </span>
                   </div>
                 ))}
+              </div>
+            )}
+
+            {/* Match Standings across the 3 Rounds */}
+            {gameState.standings.length > 0 && (
+              <div className="flex flex-col gap-1.5 pt-2 border-t border-white/[0.07]">
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-xs font-semibold text-[#F5F7FA]">
+                    Match Standings
+                  </span>
+                  <span className="font-mono-num text-[10.5px] text-[#F5F7FA]/48">
+                    {gameState.totalRounds} Rounds
+                  </span>
+                </div>
+                {gameState.standings.map((s, idx) => {
+                  const isLeading = idx === 0 && s.countriesSolved > 0;
+                  return (
+                    <div
+                      key={s.userId}
+                      className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-white/[0.035]"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="font-mono-num text-[11px] font-semibold text-[#F5F7FA]/45 w-4">
+                          {idx + 1}
+                        </span>
+                        <div className="flex flex-col items-start min-w-0">
+                          {isLeading && (
+                            <Crown className="w-2.5 h-2.5 text-amber-300 fill-amber-300/25 -mb-0.5" />
+                          )}
+                          <span className="text-[12px] font-medium text-[#F5F7FA]/88 truncate">
+                            {s.username}
+                          </span>
+                        </div>
+                      </div>
+                      <span className="font-mono-num text-[11px] text-[#F5F7FA]/75 shrink-0">
+                        {s.countriesSolved} found · {s.totalGuesses}g
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -222,8 +462,12 @@ const GamesDrawerPanel: React.FC<GamesDrawerPanelProps> = ({
                               <span className="text-[10px] text-emerald-300 font-medium flex items-center gap-0.5">
                                 <Check className="w-2.5 h-2.5" />
                                 <span>
-                                  Solved in {((p.solveTimeMs || 0) / 1000).toFixed(1)}s
+                                  Got it in {((p.solveTimeMs || 0) / 1000).toFixed(1)}s
                                 </span>
+                              </span>
+                            ) : p.answeredWrong ? (
+                              <span className="text-[10px] text-rose-300/80">
+                                Missed
                               </span>
                             ) : (
                               <>
@@ -297,35 +541,7 @@ const GamesDrawerPanel: React.FC<GamesDrawerPanelProps> = ({
           </div>
         )}
 
-        {/* Compact Room Leaderboard */}
-        {leaderboard.length > 0 && (
-          <div className="flex flex-col gap-1.5 pt-2 border-t border-white/[0.07]">
-            <div className="flex items-center gap-1.5 px-1">
-              <Trophy className="w-3.5 h-3.5 text-[#8FA3B8]" />
-              <span className="text-xs font-semibold text-[#F5F7FA]">
-                Room Leaderboard
-              </span>
-            </div>
-            {leaderboard.slice(0, 6).map((entry, idx) => (
-              <div
-                key={entry.userId}
-                className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-white/[0.035]"
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="font-mono-num text-[11px] font-semibold text-[#F5F7FA]/45 w-4">
-                    {idx + 1}
-                  </span>
-                  <span className="text-[12px] font-medium text-[#F5F7FA]/88 truncate">
-                    {entry.username}
-                  </span>
-                </div>
-                <span className="font-mono-num text-[11.5px] font-semibold text-[#F5F7FA]">
-                  {entry.totalScore.toLocaleString()} pts
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
+        {renderLeaderboardSection(true)}
 
         {canControl && (
           <button
@@ -343,6 +559,13 @@ const GamesDrawerPanel: React.FC<GamesDrawerPanelProps> = ({
   // ============================================================================
   // GAMES LOBBY VIEW (Two Dark Frosted Launch Cards + Compact Leaderboard)
   // ============================================================================
+  const normalizedTargetTab: 'title' | 'artist' | 'both' =
+    guessTarget === 'title'
+      ? 'title'
+      : guessTarget === 'artist'
+      ? 'artist'
+      : 'both';
+
   return (
     <div className="px-3 pb-4 flex flex-col gap-3">
       {!canControl && (
@@ -362,7 +585,7 @@ const GamesDrawerPanel: React.FC<GamesDrawerPanelProps> = ({
               Globle
             </h3>
             <p className="text-[11.5px] text-[#F5F7FA]/58 mt-0.5 leading-relaxed">
-              Pinpoint the hidden country on a 3D globe using border distance heat clues while music keeps playing.
+              3 rounds · 10 private guesses per country. Everyone gets the same hidden nation while music keeps playing.
             </p>
           </div>
         </div>
@@ -391,7 +614,7 @@ const GamesDrawerPanel: React.FC<GamesDrawerPanelProps> = ({
               Guess the Song
             </h3>
             <p className="text-[11.5px] text-[#F5F7FA]/58 mt-0.5 leading-relaxed">
-              Race to name the artist and title from synchronized 25s clips. Pauses and restores your queue cleanly.
+              Pick Easy, Medium, or Hard with multiple choice or manual typing. Pauses and restores your queue cleanly.
             </p>
           </div>
         </div>
@@ -408,6 +631,103 @@ const GamesDrawerPanel: React.FC<GamesDrawerPanelProps> = ({
           </button>
         ) : (
           <form onSubmit={handleLaunchGts} className="flex flex-col gap-3 pt-1 border-t border-white/[0.08]">
+            {/* Difficulty Preset Selector */}
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-medium text-[#F5F7FA]/58">Difficulty</span>
+                {activeDifficulty === 'custom' && (
+                  <span className="text-[10px] font-medium text-[#8FA3B8]">Custom mix</span>
+                )}
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {DIFFICULTY_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => handleSelectDifficulty(preset)}
+                    className={`py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
+                      activeDifficulty === preset.id
+                        ? 'bg-white/[0.14] border-white/[0.24] text-[#F5F7FA]'
+                        : 'bg-white/[0.035] border-white/[0.08] text-[#F5F7FA]/60 hover:text-[#F5F7FA]'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[10.5px] text-[#F5F7FA]/48 leading-snug">
+                {activeDifficulty === 'easy'
+                  ? 'Multiple choice · Song titles only'
+                  : activeDifficulty === 'medium'
+                  ? 'Multiple choice · Mixed song titles and artists'
+                  : activeDifficulty === 'hard'
+                  ? 'Type manually · Artist and song with speed bonuses'
+                  : `${answerMode === 'multiple_choice' ? 'Multiple choice' : 'Type manually'} · ${
+                      normalizedTargetTab === 'title'
+                        ? 'Songs only'
+                        : normalizedTargetTab === 'artist'
+                        ? 'Artists only'
+                        : 'Both'
+                    }`}
+              </p>
+            </div>
+
+            {/* Answer Style Toggle (Multiple Choice vs Type Manually) */}
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[11px] font-medium text-[#F5F7FA]/58">Answer Style</span>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleSelectAnswerMode('multiple_choice')}
+                  className={`py-1.5 px-2 rounded-xl text-[11px] font-medium border transition-colors cursor-pointer ${
+                    answerMode === 'multiple_choice'
+                      ? 'bg-white/[0.14] border-white/[0.24] text-[#F5F7FA]'
+                      : 'bg-white/[0.035] border-white/[0.08] text-[#F5F7FA]/60 hover:text-[#F5F7FA]'
+                  }`}
+                >
+                  Multiple Choice
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectAnswerMode('manual')}
+                  className={`py-1.5 px-2 rounded-xl text-[11px] font-medium border transition-colors cursor-pointer ${
+                    answerMode === 'manual'
+                      ? 'bg-white/[0.14] border-white/[0.24] text-[#F5F7FA]'
+                      : 'bg-white/[0.035] border-white/[0.08] text-[#F5F7FA]/60 hover:text-[#F5F7FA]'
+                  }`}
+                >
+                  Type Manually
+                </button>
+              </div>
+            </div>
+
+            {/* What to Guess Selector (Songs Only, Artists Only, Both) */}
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[11px] font-medium text-[#F5F7FA]/58">What to Guess</span>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    { id: 'title', label: 'Songs' },
+                    { id: 'artist', label: 'Artists' },
+                    { id: 'both', label: 'Both' },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleSelectTarget(item.id)}
+                    className={`py-1.5 rounded-xl text-[11px] font-medium border transition-colors cursor-pointer ${
+                      normalizedTargetTab === item.id
+                        ? 'bg-white/[0.14] border-white/[0.24] text-[#F5F7FA]'
+                        : 'bg-white/[0.035] border-white/[0.08] text-[#F5F7FA]/60 hover:text-[#F5F7FA]'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             {/* Round Count Picker */}
             <div className="flex flex-col gap-1.5">
               <span className="text-[11px] font-medium text-[#F5F7FA]/58">Rounds</span>
@@ -488,57 +808,7 @@ const GamesDrawerPanel: React.FC<GamesDrawerPanelProps> = ({
         )}
       </div>
 
-      {/* Compact Room Leaderboard (shown once rounds have been played) */}
-      {leaderboard.length > 0 && (
-        <div className="rounded-[20px] bg-white/[0.04] border border-white/[0.08] p-3.5 flex flex-col gap-2">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-1.5">
-              <Trophy className="w-3.5 h-3.5 text-[#8FA3B8]" />
-              <span className="text-xs font-semibold text-[#F5F7FA]">
-                Room Leaderboard
-              </span>
-            </div>
-            <span className="font-mono-num text-[10.5px] text-[#F5F7FA]/48">
-              Session Points
-            </span>
-          </div>
-
-          <div className="flex flex-col gap-1">
-            {leaderboard.slice(0, 6).map((entry, idx) => (
-              <div
-                key={entry.userId}
-                className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-white/[0.035]"
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="font-mono-num text-[11px] font-semibold text-[#F5F7FA]/50 w-4">
-                    {idx + 1}
-                  </span>
-                  {entry.avatar ? (
-                    <img
-                      src={entry.avatar}
-                      alt={entry.username}
-                      className="w-5 h-5 rounded-full object-cover ring-1 ring-white/15 shrink-0"
-                    />
-                  ) : (
-                    <span
-                      className="w-5 h-5 rounded-full flex items-center justify-center text-[9px] font-semibold text-white shrink-0"
-                      style={{ backgroundColor: entry.avatarColor || '#5D7B93' }}
-                    >
-                      {entry.username.slice(0, 1).toUpperCase()}
-                    </span>
-                  )}
-                  <span className="text-[12px] font-medium text-[#F5F7FA] truncate">
-                    {entry.username}
-                  </span>
-                </div>
-                <span className="font-mono-num text-xs font-semibold text-[#F5F7FA] shrink-0">
-                  {entry.totalScore.toLocaleString()} pts
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+      {renderLeaderboardSection(false)}
     </div>
   );
 };

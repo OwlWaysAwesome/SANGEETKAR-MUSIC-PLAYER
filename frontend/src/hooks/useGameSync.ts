@@ -10,8 +10,27 @@ import type {
   ClientGameState,
   ClientRoomState,
   GameLeaderboardEntry,
+  GtsAnswerMode,
+  GtsDifficulty,
+  GtsGuessTarget,
   GtsPoolId,
 } from '../types/room';
+
+export interface StartGtsOptions {
+  poolId: GtsPoolId;
+  rounds: number;
+  difficulty: GtsDifficulty;
+  answerMode: GtsAnswerMode;
+  guessTarget: GtsGuessTarget;
+  customPlaylistUrl?: string;
+}
+
+export interface GtsChoiceFeedback {
+  accepted: boolean;
+  correct: boolean;
+  pointsEarned: number;
+  nonce: number;
+}
 
 export interface GlobleDuplicateNotice {
   code: string;
@@ -51,6 +70,7 @@ export function useGameSync({
   const [leaderboard, setLeaderboard] = useState<GameLeaderboardEntry[]>([]);
   const [duplicateNotice, setDuplicateNotice] = useState<GlobleDuplicateNotice | null>(null);
   const [lastGtsGuessFeedback, setLastGtsGuessFeedback] = useState<GtsGuessFeedback | null>(null);
+  const [lastGtsChoiceFeedback, setLastGtsChoiceFeedback] = useState<GtsChoiceFeedback | null>(null);
   const [gtsAudioPlaying, setGtsAudioPlaying] = useState(false);
   const [gtsAudioAutoplayBlocked, setGtsAudioAutoplayBlocked] = useState(false);
 
@@ -154,6 +174,14 @@ export function useGameSync({
       setLastGtsGuessFeedback({ ...res, nonce: Date.now() });
     };
 
+    const handleGtsChoiceResult = (res: {
+      accepted: boolean;
+      correct: boolean;
+      pointsEarned: number;
+    }) => {
+      setLastGtsChoiceFeedback({ ...res, nonce: Date.now() });
+    };
+
     const handleGameError = (data: { message?: string }) => {
       if (data?.message) {
         onToastRef.current(data.message, 'warning', 3200);
@@ -166,6 +194,7 @@ export function useGameSync({
     socket.on('game:globle_duplicate', handleGlobleDuplicate);
     socket.on('game:history_record', handleHistoryRecord);
     socket.on('game:gts_guess_result', handleGtsGuessResult);
+    socket.on('game:gts_choice_result', handleGtsChoiceResult);
     socket.on('game:error', handleGameError);
 
     return () => {
@@ -175,6 +204,7 @@ export function useGameSync({
       socket.off('game:globle_duplicate', handleGlobleDuplicate);
       socket.off('game:history_record', handleHistoryRecord);
       socket.off('game:gts_guess_result', handleGtsGuessResult);
+      socket.off('game:gts_choice_result', handleGtsChoiceResult);
       socket.off('game:error', handleGameError);
     };
   }, [roomId]);
@@ -375,12 +405,15 @@ export function useGameSync({
   }, [roomId]);
 
   const startGuessTheSong = useCallback(
-    (poolId: GtsPoolId, rounds: number, customPlaylistUrl?: string) => {
+    (opts: StartGtsOptions) => {
       socket.emit('game:start_gts', {
         roomId,
-        poolId,
-        rounds,
-        customPlaylistUrl: customPlaylistUrl?.trim() || undefined,
+        poolId: opts.poolId,
+        rounds: opts.rounds,
+        difficulty: opts.difficulty,
+        answerMode: opts.answerMode,
+        guessTarget: opts.guessTarget,
+        customPlaylistUrl: opts.customPlaylistUrl?.trim() || undefined,
         excludeSeedKeys: getGtsHistorySeed(),
       });
     },
@@ -392,6 +425,15 @@ export function useGameSync({
       const cleaned = guess.trim();
       if (!cleaned) return;
       socket.emit('game:gts_guess', { roomId, guess: cleaned });
+    },
+    [roomId]
+  );
+
+  const submitGtsChoice = useCallback(
+    (choiceId: string) => {
+      const cleaned = choiceId.trim();
+      if (!cleaned) return;
+      socket.emit('game:gts_choice', { roomId, choiceId: cleaned });
     },
     [roomId]
   );
@@ -411,6 +453,7 @@ export function useGameSync({
     leaderboard,
     duplicateNotice,
     lastGtsGuessFeedback,
+    lastGtsChoiceFeedback,
     isGtsMasked,
     gtsAudioPlaying,
     gtsAudioAutoplayBlocked,
@@ -421,6 +464,7 @@ export function useGameSync({
     nextGlobleCountry,
     startGuessTheSong,
     submitGtsGuess,
+    submitGtsChoice,
     skipGtsRound,
     endGame,
   };

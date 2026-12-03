@@ -8,7 +8,16 @@ import axios from 'axios';
 import jwt from 'jsonwebtoken';
 import { prisma } from './lib/prisma';
 import { RoomManager } from './managers/RoomManager';
-import { ChatMessage, GtsPoolId, QueueItem, Room, TrackSuggestion } from './models';
+import {
+  ChatMessage,
+  GtsAnswerMode,
+  GtsDifficulty,
+  GtsGuessTarget,
+  GtsPoolId,
+  QueueItem,
+  Room,
+  TrackSuggestion,
+} from './models';
 import { getFastInnertube, parseAnyUrl, resolveTrackJIT, searchYouTubeTracks } from './utils/importer';
 import {
   handleStreamRequest,
@@ -741,8 +750,13 @@ const io = new Server(server, {
 });
 
 const gameManager = new GameManager({
-  onBroadcastState: (roomId, state) => {
-    io.to(roomId).emit('game:state', state);
+  onSyncRoomGameState: (room) => {
+    for (const u of room.users) {
+      io.to(u.socketId).emit('game:state', gameManager.getClientState(room, u.id));
+    }
+  },
+  onSyncUserGameState: (room, user) => {
+    io.to(user.socketId).emit('game:state', gameManager.getClientState(room, user.id));
   },
   onBroadcastLeaderboard: (roomId, leaderboard) => {
     io.to(roomId).emit('game:leaderboard', leaderboard);
@@ -795,9 +809,9 @@ const gameManager = new GameManager({
 });
 gameManagerRef = gameManager;
 
-function buildClientRoomState(room: Room) {
+function buildClientRoomState(room: Room, viewerUserId?: string) {
   return roomManager.toClientState(room, Date.now(), {
-    gameState: gameManager.getClientState(room.id),
+    gameState: gameManager.getClientState(room, viewerUserId),
     gameLeaderboard: gameManager.getLeaderboard(room.id),
   });
 }
@@ -942,9 +956,13 @@ io.on('connection', (socket: Socket) => {
       // Leave previous room cleanly if switching rooms on the same socket
       const prevRoomId = socketRoomMap.get(socket.id);
       if (prevRoomId && prevRoomId !== roomId) {
-        const { room: prevRoom, removedUser } = roomManager.leaveRoom(prevRoomId, socket.id);
+        const { room: prevRoom, removedUser, promotedHost } = roomManager.leaveRoom(prevRoomId, socket.id);
         socket.leave(prevRoomId);
         if (prevRoom) {
+          if (promotedHost) {
+            io.to(promotedHost.socketId).emit('role_assigned', { isHost: true, userId: promotedHost.id });
+            pushSystemChat(prevRoom, prevRoomId, `${promotedHost.username} is now the room host`);
+          }
           io.to(prevRoomId).emit('users_updated', prevRoom.users);
           if (removedUser) {
             io.to(prevRoomId).emit('user:left', {
@@ -953,6 +971,7 @@ io.on('connection', (socket: Socket) => {
             });
             pushSystemChat(prevRoom, prevRoomId, `${removedUser.username} has left the room`);
           }
+          gameManager.onRoomMembersChanged(prevRoom);
         }
       }
 
@@ -1008,9 +1027,9 @@ io.on('connection', (socket: Socket) => {
         pushSystemChat(result.room, roomId, `${result.user.username} joined the room`, socket);
       }
 
-      // Hydrate ONLY the joining client with full playback + active game state so existing listeners NEVER jitter!
+      // Hydrate ONLY the joining client with full playback + personalized game state so existing listeners NEVER jitter!
       socket.emit('role_assigned', { isHost: result.user.isHost, userId: canonicalUserId });
-      socket.emit('room_state', buildClientRoomState(result.room));
+      socket.emit('room_state', buildClientRoomState(result.room, canonicalUserId));
 
       // Notify existing listeners only of the updated roster (zero audio disruption)
       socket.to(roomId).emit('users_updated', result.room.users);
@@ -1019,6 +1038,11 @@ io.on('connection', (socket: Socket) => {
         username: result.user.username,
         avatar: result.user.avatar,
       });
+
+      // Keep active Globle player progress roster in sync when a new listener joins
+      if (gameManager.hasActiveGame(roomId)) {
+        gameManager.onRoomMembersChanged(result.room);
+      }
 
       // Prewarm current & next track so transitions stay instant
       if (result.room.currentVideoId) prewarmVideo(result.room.currentVideoId);
@@ -1043,7 +1067,8 @@ io.on('connection', (socket: Socket) => {
     const roomId = data?.roomId?.trim().toLowerCase();
     const room = roomId ? roomManager.getRoom(roomId) : undefined;
     if (room) {
-      socket.emit('room_state', buildClientRoomState(room));
+      const viewer = room.users.find((u) => u.socketId === socket.id);
+      socket.emit('room_state', buildClientRoomState(room, viewer?.id));
     }
   });
 
@@ -1051,10 +1076,14 @@ io.on('connection', (socket: Socket) => {
     const roomId = socketRoomMap.get(socket.id);
     if (!roomId) return;
 
-    const { room: updatedRoom, removedUser } = roomManager.leaveRoom(roomId, socket.id);
+    const { room: updatedRoom, removedUser, promotedHost } = roomManager.leaveRoom(roomId, socket.id);
     socketRoomMap.delete(socket.id);
 
     if (updatedRoom) {
+      if (promotedHost) {
+        io.to(promotedHost.socketId).emit('role_assigned', { isHost: true, userId: promotedHost.id });
+        pushSystemChat(updatedRoom, roomId, `${promotedHost.username} is now the room host`);
+      }
       io.to(roomId).emit('users_updated', updatedRoom.users);
       if (removedUser) {
         io.to(roomId).emit('user:left', {
@@ -1063,6 +1092,7 @@ io.on('connection', (socket: Socket) => {
         });
         pushSystemChat(updatedRoom, roomId, `${removedUser.username} has left the room`);
       }
+      gameManager.onRoomMembersChanged(updatedRoom);
     }
   });
 
@@ -1359,6 +1389,7 @@ io.on('connection', (socket: Socket) => {
       socketRoomMap.delete(target.socketId);
     }
     io.to(roomId).emit('users_updated', room.users);
+    gameManager.onRoomMembersChanged(room);
   });
 
   socket.on('host:ban_user', (data: { roomId: string; targetSocketId: string }) => {
@@ -1378,6 +1409,7 @@ io.on('connection', (socket: Socket) => {
       socketRoomMap.delete(target.socketId);
     }
     io.to(roomId).emit('users_updated', room.users);
+    gameManager.onRoomMembersChanged(room);
   });
 
   socket.on('host:toggle_guest_control', (data: { roomId: string; allow: boolean }) => {
@@ -1451,11 +1483,15 @@ io.on('connection', (socket: Socket) => {
     const roomId = data?.roomId?.trim().toLowerCase();
     if (!roomId) return;
 
-    const { room: updatedRoom, removedUser } = roomManager.leaveRoom(roomId, socket.id);
+    const { room: updatedRoom, removedUser, promotedHost } = roomManager.leaveRoom(roomId, socket.id);
     socketRoomMap.delete(socket.id);
     socket.leave(roomId);
 
     if (updatedRoom) {
+      if (promotedHost) {
+        io.to(promotedHost.socketId).emit('role_assigned', { isHost: true, userId: promotedHost.id });
+        pushSystemChat(updatedRoom, roomId, `${promotedHost.username} is now the room host`);
+      }
       io.to(roomId).emit('users_updated', updatedRoom.users);
       if (removedUser) {
         io.to(roomId).emit('user:left', {
@@ -1464,6 +1500,7 @@ io.on('connection', (socket: Socket) => {
         });
         pushSystemChat(updatedRoom, roomId, `${removedUser.username} has left the room`);
       }
+      gameManager.onRoomMembersChanged(updatedRoom);
     }
   });
 
@@ -1875,7 +1912,7 @@ io.on('connection', (socket: Socket) => {
     }
     const sender = room.users.find((u) => u.socketId === socket.id);
     if (!sender) return;
-    gameManager.revealGlobleAnswer(room, sender);
+    gameManager.revealGlobleAnswer(room);
   });
 
   socket.on('game:globle_next', (data: { roomId: string }) => {
@@ -1895,6 +1932,9 @@ io.on('connection', (socket: Socket) => {
       roomId: string;
       poolId: GtsPoolId;
       rounds: number;
+      difficulty?: GtsDifficulty;
+      answerMode?: GtsAnswerMode;
+      guessTarget?: GtsGuessTarget;
       customPlaylistUrl?: string;
       excludeSeedKeys?: string[];
     }) => {
@@ -1910,6 +1950,9 @@ io.on('connection', (socket: Socket) => {
         {
           poolId: data.poolId || 'global-hits',
           rounds: Number(data.rounds) || 10,
+          difficulty: data.difficulty,
+          answerMode: data.answerMode,
+          guessTarget: data.guessTarget,
           customPlaylistUrl: data.customPlaylistUrl,
           excludeSeedKeys: data.excludeSeedKeys,
         },
@@ -1931,6 +1974,21 @@ io.on('connection', (socket: Socket) => {
 
     const res = gameManager.submitGtsGuess(room, sender, trimmed);
     socket.emit('game:gts_guess_result', res);
+  });
+
+  socket.on('game:gts_choice', (data: { roomId: string; choiceId: string }) => {
+    const roomId = data?.roomId?.trim().toLowerCase();
+    const room = roomId ? roomManager.getRoom(roomId) : undefined;
+    if (!room || typeof data?.choiceId !== 'string') return;
+
+    const sender = room.users.find((u) => u.socketId === socket.id);
+    if (!sender) return;
+
+    const choiceId = data.choiceId.trim().slice(0, 16);
+    if (!choiceId) return;
+
+    const res = gameManager.submitGtsChoice(room, sender, choiceId);
+    socket.emit('game:gts_choice_result', res);
   });
 
   socket.on('game:gts_skip_round', (data: { roomId: string }) => {

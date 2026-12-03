@@ -106,8 +106,14 @@ export class RoomManager {
       return { error: 'banned' };
     }
 
-    // If room had no valid host yet (or creator matches), assign host
-    if (!room.hostId || room.hostId === 'unknown_host') {
+    // If room had no valid host yet, OR room is empty / has no active connected host, assign this user as host
+    const hasConnectedHost = room.users.some((u) => u.isHost && u.id !== userId);
+    if (
+      !room.hostId ||
+      room.hostId === 'unknown_host' ||
+      (room.users.length === 0 && room.hostId !== userId) ||
+      (!hasConnectedHost && room.hostId !== userId && !room.users.some((u) => u.id === room.hostId))
+    ) {
       room.hostId = userId;
     }
 
@@ -133,6 +139,11 @@ export class RoomManager {
       room.users.push(user);
     }
 
+    // Ensure host flag stays synced across all users in the room
+    for (const u of room.users) {
+      u.isHost = u.id === room.hostId;
+    }
+
     room.lastActivityAt = Date.now();
     return { user, room, isNewJoin };
   }
@@ -152,16 +163,30 @@ export class RoomManager {
     return user;
   }
 
-  leaveRoom(roomId: string, identifier: string): { room: Room | null; removedUser: User | null } {
+  leaveRoom(
+    roomId: string,
+    identifier: string
+  ): { room: Room | null; removedUser: User | null; promotedHost: User | null } {
     const room = this.rooms.get(roomId);
-    if (!room) return { room: null, removedUser: null };
+    if (!room) return { room: null, removedUser: null, promotedHost: null };
 
     const removedUser =
       room.users.find((u) => u.socketId === identifier || u.id === identifier) || null;
     room.users = room.users.filter((u) => u.socketId !== identifier && u.id !== identifier);
+
+    let promotedHost: User | null = null;
+    if (removedUser?.isHost && room.users.length > 0 && !room.users.some((u) => u.isHost)) {
+      const nextHost = room.users[0];
+      room.hostId = nextHost.id;
+      for (const u of room.users) {
+        u.isHost = u.id === nextHost.id;
+      }
+      promotedHost = nextHost;
+    }
+
     room.lastActivityAt = Date.now();
 
-    return { room, removedUser };
+    return { room, removedUser, promotedHost };
   }
 
   deleteRoom(roomId: string) {

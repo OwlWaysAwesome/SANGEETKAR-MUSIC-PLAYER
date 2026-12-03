@@ -325,21 +325,21 @@ const TopBar: React.FC<TopBarProps> = ({
             <button
               type="button"
               onClick={onToggleGuestControl}
-              className={`glass-pill px-3 py-1.5 rounded-full flex items-center gap-1.5 text-[11px] font-medium cursor-pointer ${
+              className={`glass-pill px-3 py-1.5 rounded-full flex items-center gap-1.5 text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer ${
                 allowGuestControl ? 'text-emerald-200' : 'text-[#F5F7FA]/68'
               }`}
               title={
                 allowGuestControl
                   ? 'Everyone can control playback and queue (click to lock to host only)'
-                  : 'Host-only controls. Participants can still suggest songs and playlists.'
+                  : 'Host Only controls. Participants can still suggest songs and playlists.'
               }
             >
               {allowGuestControl ? (
-                <Shield className="w-3.5 h-3.5 text-emerald-400" />
+                <Shield className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
               ) : (
-                <ShieldOff className="w-3.5 h-3.5 text-[#F5F7FA]/55" />
+                <ShieldOff className="w-3.5 h-3.5 text-[#F5F7FA]/55 shrink-0" />
               )}
-              <span className="hidden xl:inline">
+              <span className="hidden lg:inline">
                 {allowGuestControl ? 'Open Jam' : 'Host Only'}
               </span>
             </button>

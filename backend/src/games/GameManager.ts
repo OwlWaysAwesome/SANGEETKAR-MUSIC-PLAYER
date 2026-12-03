@@ -5,16 +5,25 @@ import type {
   GamePlayerRef,
   GlobleClientState,
   GlobleGuess,
+  GloblePhase,
+  GloblePlayerProgress,
+  GloblePlayerRoundResult,
+  GlobleStandingEntry,
+  GtsAnswerMode,
+  GtsChoiceOption,
   GtsClientState,
+  GtsDifficulty,
+  GtsGuessTarget,
   GtsPlayerRoundStatus,
   GtsPoolId,
   GtsRoundHistoryEntry,
+  GtsRoundPromptType,
   GtsStatusChip,
   Room,
   User,
 } from '../models';
 import { parseAnyUrl } from '../utils/importer';
-import { ShuffledDeck } from './shuffledDeck';
+import { fisherYatesShuffle, ShuffledDeck } from './shuffledDeck';
 import {
   classifyGlobleThermal,
   computeCountryDistance,
@@ -25,8 +34,11 @@ import {
 import { GTS_CURATED_POOLS } from './gtsPools';
 import {
   buildSongDedupKey,
+  cleanArtistName,
+  cleanSongTitle,
   evaluateSongGuess,
   extractCleanTrackMeta,
+  normalizeText,
 } from './textNormalize';
 import {
   GameTrackInput,
@@ -36,20 +48,32 @@ import {
   revokeRoomAudioTokens,
 } from './gameAudioService';
 
+const GLOBLE_TOTAL_ROUNDS = 3;
+const GLOBLE_MAX_GUESSES = 10;
+
 const GTS_ROUND_DURATION_MS = 25_000;
 const GTS_REVEAL_DURATION_MS = 5_000;
 const GTS_START_LEAD_MS = 450;
 
-interface InternalGlobleState {
-  type: 'globle';
-  roundNumber: number;
-  target: CountryEntry;
+interface InternalGloblePlayerBoard {
+  user: GamePlayerRef;
   guesses: GlobleGuess[];
   solved: boolean;
-  revealedByGiveUp: boolean;
-  solvedBy?: GamePlayerRef;
-  solvedInGuesses?: number;
-  pointsAwarded?: number;
+  finished: boolean;
+  pointsEarned: number;
+}
+
+interface InternalGlobleState {
+  type: 'globle';
+  phase: GloblePhase;
+  roundNumber: number; // 1..3
+  totalRounds: number;
+  maxGuesses: number;
+  target: CountryEntry;
+  playerBoards: Map<string, InternalGloblePlayerBoard>;
+  standings: Map<string, GlobleStandingEntry>;
+  roundFinalized: boolean;
+  matchFinalized: boolean;
   startedAt: number;
 }
 
@@ -57,6 +81,9 @@ interface InternalGtsPreparedRound {
   track: GameTrackInput;
   audio: PreparedGameAudio;
   dedupKey: string;
+  promptType: GtsRoundPromptType;
+  choices?: GtsChoiceOption[];
+  correctChoiceId?: string;
 }
 
 interface InternalGtsState {
@@ -65,7 +92,11 @@ interface InternalGtsState {
   phase: 'loading' | 'playing' | 'reveal' | 'finished';
   poolId: GtsPoolId;
   poolLabel: string;
+  difficulty: GtsDifficulty;
+  answerMode: GtsAnswerMode;
+  guessTarget: GtsGuessTarget;
   deckKey: string;
+  poolCandidates: GameTrackInput[];
   roundIndex: number; // 1-based once started
   totalRounds: number;
   currentRound: InternalGtsPreparedRound | null;
@@ -99,7 +130,10 @@ interface RoomGameSession {
 }
 
 export interface GameManagerCallbacks {
-  onBroadcastState: (roomId: string, state: ClientGameState | null) => void;
+  /** Broadcast personalized game state to each user in the room (strict privacy for Globle) */
+  onSyncRoomGameState: (room: Room) => void;
+  /** Send updated game state to a single user (e.g. private Globle guess while round is still active) */
+  onSyncUserGameState: (room: Room, user: User) => void;
   onBroadcastLeaderboard: (roomId: string, leaderboard: GameLeaderboardEntry[]) => void;
   onRecordHistory: (roomId: string, gameType: 'globle' | 'guess_the_song', key: string) => void;
   onGtsSuspendPlayback: (room: Room) => void;
@@ -114,6 +148,16 @@ function toPlayerRef(user: User): GamePlayerRef {
     avatar: user.avatar,
     avatarColor: user.avatarColor,
   };
+}
+
+function sortGlobleStandings(entries: GlobleStandingEntry[]): GlobleStandingEntry[] {
+  return [...entries].sort(
+    (a, b) =>
+      b.countriesSolved - a.countriesSolved ||
+      a.totalGuesses - b.totalGuesses ||
+      a.allGuesses - b.allGuesses ||
+      b.totalPoints - a.totalPoints
+  );
 }
 
 export class GameManager {
@@ -193,46 +237,130 @@ export class GameManager {
   }
 
   /**
-   * Project server-authoritative game state into a strictly sanitized client payload.
-   * NEVER leaks the hidden Globle country or unrevealed Guess the Song track metadata.
+   * Project server-authoritative game state for a specific user.
+   * - In Globle 'playing' phase: ONLY includes that user's own private guesses (zero peeking at others!).
+   * - In Guess the Song 'playing' phase: NEVER leaks track title, artist, thumbnail, or correctChoiceId.
    */
-  getClientState(roomId: string): ClientGameState | null {
-    const active = this.sessions.get(roomId)?.activeGame;
+  getClientState(room: Room, viewerUserId?: string): ClientGameState | null {
+    const active = this.sessions.get(room.id)?.activeGame;
     if (!active) return null;
 
     if (active.type === 'globle') {
+      const myBoard = viewerUserId ? active.playerBoards.get(viewerUserId) : undefined;
+      const myGuesses = myBoard ? myBoard.guesses : [];
+      const mySolved = Boolean(myBoard?.solved);
+      const myFinished = Boolean(myBoard?.finished);
+
+      // Build sanitized non-spoiler progress list for all room users
+      const progressMap = new Map<string, GloblePlayerProgress>();
+      for (const u of room.users) {
+        const b = active.playerBoards.get(u.id);
+        progressMap.set(u.id, {
+          userId: u.id,
+          username: u.username,
+          avatar: u.avatar,
+          avatarColor: u.avatarColor,
+          finished: Boolean(b?.finished),
+        });
+      }
+      for (const [uid, b] of active.playerBoards.entries()) {
+        if (!progressMap.has(uid)) {
+          progressMap.set(uid, {
+            userId: b.user.userId,
+            username: b.user.username,
+            avatar: b.user.avatar,
+            avatarColor: b.user.avatarColor,
+            finished: b.finished,
+          });
+        }
+      }
+
+      const sortedStandings = sortGlobleStandings(Array.from(active.standings.values()));
+      const isRevealed = active.phase === 'round_reveal' || active.phase === 'finished';
+
       const payload: GlobleClientState = {
         type: 'globle',
+        phase: active.phase,
         roundNumber: active.roundNumber,
-        guesses: active.guesses,
-        solved: active.solved,
-        revealedByGiveUp: active.revealedByGiveUp || undefined,
-        solvedBy: active.solvedBy,
-        solvedInGuesses: active.solvedInGuesses,
-        pointsAwarded: active.pointsAwarded,
+        totalRounds: active.totalRounds,
+        maxGuesses: active.maxGuesses,
+        myGuesses,
+        guessesRemaining: Math.max(0, active.maxGuesses - myGuesses.length),
+        mySolved,
+        myFinished,
+        playerProgress: Array.from(progressMap.values()),
+        standings: sortedStandings,
         startedAt: active.startedAt,
       };
-      if (active.solved) {
-        payload.solvedCountry = {
+
+      if (isRevealed) {
+        payload.revealedCountry = {
           code: active.target.code,
           name: active.target.name,
           lat: active.target.lat,
           lng: active.target.lng,
         };
+        const results: GloblePlayerRoundResult[] = Array.from(active.playerBoards.values())
+          .map((b) => ({
+            userId: b.user.userId,
+            username: b.user.username,
+            avatar: b.user.avatar,
+            avatarColor: b.user.avatarColor,
+            solved: b.solved,
+            guessCount: b.guesses.length,
+            guesses: b.guesses,
+            pointsEarned: b.pointsEarned,
+          }))
+          .sort((a, b) => {
+            if (a.solved !== b.solved) return a.solved ? -1 : 1;
+            return a.guessCount - b.guessCount;
+          });
+        payload.roundResults = results;
       }
+
+      if (active.phase === 'finished') {
+        const top = sortedStandings[0] || null;
+        payload.winner = top && top.countriesSolved > 0 ? top : null;
+      }
+
       return payload;
     }
 
     // Guess the Song client projection — strict anti-cheat masking
     const isReveal = active.phase === 'reveal';
     const isPlaying = active.phase === 'playing';
+    const isFinished = active.phase === 'finished';
     const currentAudio = active.currentRound?.audio || null;
+
+    let winner: GtsClientState['winner'] = undefined;
+    if (isFinished) {
+      const userMap = new Map<string, User>();
+      for (const u of room.users) userMap.set(u.id, u);
+      const entries = Object.entries(active.roundScores)
+        .map(([uid, score]) => {
+          const u = userMap.get(uid);
+          const st = active.playerStatuses.get(uid);
+          return {
+            userId: uid,
+            username: u?.username || st?.username || 'Listener',
+            avatar: u?.avatar || st?.avatar,
+            avatarColor: u?.avatarColor || st?.avatarColor,
+            score,
+          };
+        })
+        .sort((a, b) => b.score - a.score);
+      winner = entries[0] && entries[0].score > 0 ? entries[0] : null;
+    }
 
     const payload: GtsClientState = {
       type: 'guess_the_song',
       phase: active.phase,
       poolId: active.poolId,
       poolLabel: active.poolLabel,
+      difficulty: active.difficulty,
+      answerMode: active.answerMode,
+      guessTarget: active.guessTarget,
+      roundPromptType: active.currentRound?.promptType || (active.guessTarget === 'artist' ? 'artist' : active.guessTarget === 'title' ? 'title' : 'both'),
       roundIndex: active.roundIndex,
       totalRounds: active.totalRounds,
       roundToken: isPlaying || isReveal ? currentAudio?.roundToken ?? null : null,
@@ -241,12 +369,17 @@ export class GameManager {
       roundStartServerTime: active.roundStartServerTime,
       roundDurationMs: active.roundDurationMs,
       revealEndsServerTime: isReveal ? active.revealEndsServerTime : undefined,
-      // Only send opaque preload URL during reveal so next round transitions with zero dead air
       nextPreloadAudioUrl:
         isReveal && active.nextPreloaded ? active.nextPreloaded.audio.audioUrl : null,
+      choices:
+        (isPlaying || isReveal) && active.answerMode === 'multiple_choice'
+          ? active.currentRound?.choices
+          : undefined,
+      correctChoiceId: isReveal ? active.currentRound?.correctChoiceId : undefined,
       playerStatuses: Array.from(active.playerStatuses.values()),
       statusFeed: active.statusFeed,
       fastestSolver: active.fastestSolver,
+      winner,
       roundHistory: active.roundHistory,
       roundScores: { ...active.roundScores },
       startedAt: active.startedAt,
@@ -286,8 +419,115 @@ export class GameManager {
   }
 
   // ============================================================================
-  // GLOBLE ENGINE
+  // GLOBLE ENGINE (3-Round Private Competitive Match, 10 Guesses Per Player)
   // ============================================================================
+
+  private ensureGloblePlayerBoard(
+    game: InternalGlobleState,
+    user: User
+  ): InternalGloblePlayerBoard {
+    let board = game.playerBoards.get(user.id);
+    if (!board) {
+      board = {
+        user: toPlayerRef(user),
+        guesses: [],
+        solved: false,
+        finished: false,
+        pointsEarned: 0,
+      };
+      game.playerBoards.set(user.id, board);
+    } else {
+      board.user = toPlayerRef(user);
+    }
+
+    if (!game.standings.has(user.id)) {
+      game.standings.set(user.id, {
+        userId: user.id,
+        username: user.username,
+        avatar: user.avatar,
+        avatarColor: user.avatarColor,
+        countriesSolved: 0,
+        totalGuesses: 0,
+        allGuesses: 0,
+        totalPoints: 0,
+      });
+    } else {
+      const st = game.standings.get(user.id)!;
+      st.username = user.username;
+      st.avatar = user.avatar;
+      st.avatarColor = user.avatarColor;
+    }
+
+    return board;
+  }
+
+  private finalizeGlobleRound(
+    room: Room,
+    session: RoomGameSession,
+    game: InternalGlobleState
+  ): void {
+    if (game.roundFinalized) return;
+    game.roundFinalized = true;
+
+    // Make sure all connected room users appear in roundResults & standings
+    for (const u of room.users) {
+      this.ensureGloblePlayerBoard(game, u);
+    }
+
+    for (const board of game.playerBoards.values()) {
+      board.finished = true;
+      const standing = game.standings.get(board.user.userId);
+      if (standing) {
+        standing.allGuesses += board.guesses.length;
+        if (board.solved) {
+          standing.countriesSolved += 1;
+          standing.totalGuesses += board.guesses.length;
+          standing.totalPoints += board.pointsEarned;
+        }
+      }
+      if (board.solved && board.pointsEarned > 0) {
+        this.addScore(session, board.user, board.pointsEarned, 'globle', true);
+      }
+    }
+
+    game.phase = 'round_reveal';
+    this.callbacks.onRecordHistory(room.id, 'globle', game.target.code);
+    this.callbacks.onBroadcastLeaderboard(room.id, this.getLeaderboard(room.id));
+    this.callbacks.onSyncRoomGameState(room);
+  }
+
+  private finalizeGlobleMatch(
+    room: Room,
+    session: RoomGameSession,
+    game: InternalGlobleState
+  ): void {
+    if (game.matchFinalized) return;
+    game.matchFinalized = true;
+    game.phase = 'finished';
+
+    const sorted = sortGlobleStandings(Array.from(game.standings.values()));
+    const winner = sorted[0];
+    if (winner && winner.countriesSolved > 0) {
+      // Match champion bonus on room leaderboard
+      const champBonus = 250;
+      winner.totalPoints += champBonus;
+      this.addScore(
+        session,
+        {
+          userId: winner.userId,
+          username: winner.username,
+          avatar: winner.avatar,
+          avatarColor: winner.avatarColor,
+        },
+        champBonus,
+        'globle',
+        true
+      );
+      this.callbacks.onBroadcastLeaderboard(room.id, this.getLeaderboard(room.id));
+    }
+
+    this.callbacks.onSyncRoomGameState(room);
+  }
 
   startGloble(room: Room, excludeSeedKeys?: string[]): void {
     const session = this.getOrCreateSession(room.id);
@@ -303,22 +543,29 @@ export class GameManager {
       session.globleDeck.seedUsedKeys(excludeSeedKeys.slice(0, 300));
     }
 
-    const prevRoundNum =
-      session.activeGame?.type === 'globle' ? session.activeGame.roundNumber : 0;
     const target = session.globleDeck.draw();
     if (!target) return;
 
-    session.activeGame = {
+    const game: InternalGlobleState = {
       type: 'globle',
-      roundNumber: prevRoundNum + 1,
+      phase: 'playing',
+      roundNumber: 1,
+      totalRounds: GLOBLE_TOTAL_ROUNDS,
+      maxGuesses: GLOBLE_MAX_GUESSES,
       target,
-      guesses: [],
-      solved: false,
-      revealedByGiveUp: false,
+      playerBoards: new Map(),
+      standings: new Map(),
+      roundFinalized: false,
+      matchFinalized: false,
       startedAt: Date.now(),
     };
 
-    this.callbacks.onBroadcastState(room.id, this.getClientState(room.id));
+    for (const u of room.users) {
+      this.ensureGloblePlayerBoard(game, u);
+    }
+
+    session.activeGame = game;
+    this.callbacks.onSyncRoomGameState(room);
   }
 
   nextGlobleRound(room: Room): void {
@@ -328,20 +575,35 @@ export class GameManager {
       return;
     }
 
+    const game = session.activeGame;
+
+    // If we just finished Round 3 reveal, transition to the final match podium with winner & confetti!
+    if (game.phase === 'round_reveal' && game.roundNumber >= game.totalRounds) {
+      this.finalizeGlobleMatch(room, session, game);
+      return;
+    }
+
+    // If match already finished, start a brand new 3-round match
+    if (game.phase === 'finished') {
+      this.startGloble(room);
+      return;
+    }
+
     const target = session.globleDeck.draw();
     if (!target) return;
 
-    session.activeGame = {
-      type: 'globle',
-      roundNumber: session.activeGame.roundNumber + 1,
-      target,
-      guesses: [],
-      solved: false,
-      revealedByGiveUp: false,
-      startedAt: Date.now(),
-    };
+    game.phase = 'playing';
+    game.roundNumber += 1;
+    game.target = target;
+    game.playerBoards.clear();
+    game.roundFinalized = false;
+    game.startedAt = Date.now();
 
-    this.callbacks.onBroadcastState(room.id, this.getClientState(room.id));
+    for (const u of room.users) {
+      this.ensureGloblePlayerBoard(game, u);
+    }
+
+    this.callbacks.onSyncRoomGameState(room);
   }
 
   submitGlobleGuess(
@@ -350,15 +612,20 @@ export class GameManager {
     rawInput: string
   ):
     | { ok: true; solved: boolean; guess: GlobleGuess }
-    | { ok: false; reason: 'no_game' | 'already_solved' | 'invalid_country' }
+    | { ok: false; reason: 'no_game' | 'round_over' | 'already_finished' | 'invalid_country' }
     | { ok: false; reason: 'duplicate'; country: { code: string; name: string; lat: number; lng: number } } {
     const session = this.sessions.get(room.id);
     if (!session || session.activeGame?.type !== 'globle') {
       return { ok: false, reason: 'no_game' };
     }
     const game = session.activeGame;
-    if (game.solved) {
-      return { ok: false, reason: 'already_solved' };
+    if (game.phase !== 'playing') {
+      return { ok: false, reason: 'round_over' };
+    }
+
+    const board = this.ensureGloblePlayerBoard(game, user);
+    if (board.finished) {
+      return { ok: false, reason: 'already_finished' };
     }
 
     const country = resolveCountryInput(rawInput);
@@ -366,8 +633,8 @@ export class GameManager {
       return { ok: false, reason: 'invalid_country' };
     }
 
-    // Duplicate prevention within the current round
-    const existing = game.guesses.find((g) => g.countryCode === country.code);
+    // Duplicate prevention within THIS player's own board
+    const existing = board.guesses.find((g) => g.countryCode === country.code);
     if (existing) {
       return {
         ok: false,
@@ -401,9 +668,8 @@ export class GameManager {
       timestamp: Date.now(),
     };
 
-    game.guesses.push(guess);
-    // Keep live-sorted closest-first (correct answer at top, then adjacent, then ascending km)
-    game.guesses.sort((a, b) => {
+    board.guesses.push(guess);
+    board.guesses.sort((a, b) => {
       if (a.tier === 'correct') return -1;
       if (b.tier === 'correct') return 1;
       if (a.distanceKm !== b.distanceKm) return a.distanceKm - b.distanceKm;
@@ -411,60 +677,68 @@ export class GameManager {
     });
 
     if (isCorrect) {
-      const totalGuesses = game.guesses.length;
-      const points = Math.max(100, 1000 - (totalGuesses - 1) * 45);
-      game.solved = true;
-      game.revealedByGiveUp = false;
-      game.solvedBy = toPlayerRef(user);
-      game.solvedInGuesses = totalGuesses;
-      game.pointsAwarded = points;
-
-      this.addScore(session, toPlayerRef(user), points, 'globle', true);
-      this.callbacks.onRecordHistory(room.id, 'globle', game.target.code);
-      this.callbacks.onBroadcastLeaderboard(room.id, this.getLeaderboard(room.id));
+      board.solved = true;
+      board.finished = true;
+      board.pointsEarned = Math.max(100, 1000 - (board.guesses.length - 1) * 90);
+    } else if (board.guesses.length >= game.maxGuesses) {
+      board.finished = true;
+      board.pointsEarned = 0;
     }
 
-    this.callbacks.onBroadcastState(room.id, this.getClientState(room.id));
+    // Check if ALL currently connected players in the room have finished this round
+    const allFinished =
+      room.users.length > 0 &&
+      room.users.every((u) => game.playerBoards.get(u.id)?.finished === true);
+
+    if (allFinished) {
+      this.finalizeGlobleRound(room, session, game);
+    } else if (board.finished) {
+      // Broadcast sanitized progress update (ONLY finished: true — never leaks guesses or solved status!)
+      this.callbacks.onSyncRoomGameState(room);
+    } else {
+      // Only update the guessing player's private board (zero leak to anyone else!)
+      this.callbacks.onSyncUserGameState(room, user);
+    }
+
     return { ok: true, solved: isCorrect, guess };
   }
 
   /**
-   * Give up / Reveal current mystery country (awards 0 points, focuses globe, enables Next Country).
+   * Reveal / Finish current Globle round early (permission-gated by canControl).
+   * Unfinished players receive 0 points for this round and everyone sees the answer & round results.
    */
-  revealGlobleAnswer(room: Room, user: User): boolean {
+  revealGlobleAnswer(room: Room): boolean {
     const session = this.sessions.get(room.id);
     if (!session || session.activeGame?.type !== 'globle') return false;
     const game = session.activeGame;
-    if (game.solved) return false;
+    if (game.phase !== 'playing') return false;
 
-    const target = game.target;
-    const revealEntry: GlobleGuess = {
-      countryCode: target.code,
-      countryName: target.name,
-      lat: target.lat,
-      lng: target.lng,
-      distanceKm: 0,
-      isAdjacent: false,
-      tier: 'correct',
-      colorHex: classifyGlobleThermal(true, 0, false).colorHex,
-      guessedBy: toPlayerRef(user),
-      timestamp: Date.now(),
-    };
-
-    game.guesses.unshift(revealEntry);
-    game.solved = true;
-    game.revealedByGiveUp = true;
-    game.solvedBy = toPlayerRef(user);
-    game.solvedInGuesses = game.guesses.length - 1;
-    game.pointsAwarded = 0;
-
-    this.callbacks.onRecordHistory(room.id, 'globle', target.code);
-    this.callbacks.onBroadcastState(room.id, this.getClientState(room.id));
+    this.finalizeGlobleRound(room, session, game);
     return true;
   }
 
+  /**
+   * If a player leaves mid-round in Globle, check if all remaining players are already finished.
+   */
+  onRoomMembersChanged(room: Room): void {
+    const session = this.sessions.get(room.id);
+    if (!session || !session.activeGame) return;
+
+    if (session.activeGame.type === 'globle' && session.activeGame.phase === 'playing') {
+      const game = session.activeGame;
+      if (
+        room.users.length > 0 &&
+        room.users.every((u) => game.playerBoards.get(u.id)?.finished === true)
+      ) {
+        this.finalizeGlobleRound(room, session, game);
+      } else {
+        this.callbacks.onSyncRoomGameState(room);
+      }
+    }
+  }
+
   // ============================================================================
-  // GUESS THE SONG ENGINE
+  // GUESS THE SONG ENGINE (Easy / Medium / Hard + MC vs Manual + Songs/Artists/Both)
   // ============================================================================
 
   private getOrCreateGtsDeck(
@@ -503,14 +777,90 @@ export class GameManager {
     }
   }
 
+  private pickRoundPromptType(
+    answerMode: GtsAnswerMode,
+    guessTarget: GtsGuessTarget,
+    nextRoundIndex: number
+  ): GtsRoundPromptType {
+    if (guessTarget === 'title') return 'title';
+    if (guessTarget === 'artist') return 'artist';
+    if (guessTarget === 'both') {
+      // Multiple choice asks one clear question per round, so 'both' mixes title & artist cleanly
+      if (answerMode === 'multiple_choice') {
+        return nextRoundIndex % 2 === 1 ? 'title' : 'artist';
+      }
+      return 'both';
+    }
+    // 'mixed' (Medium mode): balanced mix of title and artist questions
+    if (nextRoundIndex % 2 === 0) return 'artist';
+    if (nextRoundIndex % 3 === 0) return crypto.randomInt(0, 2) === 0 ? 'title' : 'artist';
+    return 'title';
+  }
+
+  private buildMultipleChoiceOptions(
+    correctTrack: GameTrackInput,
+    promptType: GtsRoundPromptType,
+    poolCandidates: GameTrackInput[]
+  ): { choices: GtsChoiceOption[]; correctChoiceId: string } {
+    const isArtistQ = promptType === 'artist';
+    const correctLabel = isArtistQ
+      ? cleanArtistName(correctTrack.artist)
+      : cleanSongTitle(correctTrack.title);
+    const correctNorm = normalizeText(correctLabel);
+
+    const seenNorms = new Set<string>([correctNorm]);
+    const distractorLabels: string[] = [];
+
+    const collectFrom = (list: GameTrackInput[]) => {
+      const shuffled = fisherYatesShuffle(list);
+      for (const item of shuffled) {
+        if (distractorLabels.length >= 3) break;
+        const label = isArtistQ ? cleanArtistName(item.artist) : cleanSongTitle(item.title);
+        const norm = normalizeText(label);
+        if (!norm || norm.length < 2 || seenNorms.has(norm)) continue;
+        seenNorms.add(norm);
+        distractorLabels.push(label);
+      }
+    };
+
+    // Draw distractors from the active pool first so choices feel stylistically cohesive
+    collectFrom(poolCandidates);
+    // Fallback to Global Hits if a tiny custom playlist has fewer than 4 distinct titles/artists
+    if (distractorLabels.length < 3) {
+      collectFrom(
+        GTS_CURATED_POOLS['global-hits'].tracks.map((t) => ({
+          id: t.id,
+          title: t.title,
+          artist: t.artist,
+        }))
+      );
+    }
+
+    const rawOptions = fisherYatesShuffle([
+      { label: correctLabel, isCorrect: true },
+      ...distractorLabels.slice(0, 3).map((label) => ({ label, isCorrect: false })),
+    ]);
+
+    const optionIds = ['a', 'b', 'c', 'd'];
+    let correctChoiceId = 'a';
+    const choices: GtsChoiceOption[] = rawOptions.map((opt, idx) => {
+      const id = optionIds[idx] || String(idx);
+      if (opt.isCorrect) correctChoiceId = id;
+      return { id, label: opt.label };
+    });
+
+    return { choices, correctChoiceId };
+  }
+
   private async resolveNextPlayableGtsTrack(
     roomId: string,
     deck: ShuffledDeck<GameTrackInput>,
-    sessionId: string
+    game: InternalGtsState,
+    targetRoundNumber: number
   ): Promise<InternalGtsPreparedRound | null> {
+    const sessionId = game.sessionId;
     const maxAttempts = Math.min(8, Math.max(1, deck.poolSize));
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      // Bail if game session changed or ended mid-resolution
       const live = this.sessions.get(roomId)?.activeGame;
       if (!live || live.type !== 'guess_the_song' || live.sessionId !== sessionId) {
         return null;
@@ -521,10 +871,23 @@ export class GameManager {
 
       const audio = await prepareGameTrackAudio(roomId, candidate);
       if (audio) {
+        const promptType = this.pickRoundPromptType(
+          game.answerMode,
+          game.guessTarget,
+          targetRoundNumber
+        );
+        const mc =
+          game.answerMode === 'multiple_choice'
+            ? this.buildMultipleChoiceOptions(candidate, promptType, game.poolCandidates)
+            : null;
+
         return {
           track: candidate,
           audio,
           dedupKey: buildSongDedupKey(candidate.artist, candidate.title),
+          promptType,
+          choices: mc?.choices,
+          correctChoiceId: mc?.correctChoiceId,
         };
       }
     }
@@ -536,6 +899,9 @@ export class GameManager {
     options: {
       poolId: GtsPoolId;
       rounds: number;
+      difficulty?: GtsDifficulty;
+      answerMode?: GtsAnswerMode;
+      guessTarget?: GtsGuessTarget;
       customPlaylistUrl?: string;
       excludeSeedKeys?: string[];
     },
@@ -549,7 +915,28 @@ export class GameManager {
 
     const requestedRounds = [5, 10, 15].includes(options.rounds) ? options.rounds : 10;
 
-    // Tear down any existing GTS game timers/tokens first
+    // Resolve difficulty preset + explicit answerMode & guessTarget overrides
+    let difficulty: GtsDifficulty = options.difficulty || 'hard';
+    let answerMode: GtsAnswerMode = options.answerMode || 'manual';
+    let guessTarget: GtsGuessTarget = options.guessTarget || 'both';
+
+    if (options.difficulty === 'easy' && !options.answerMode && !options.guessTarget) {
+      answerMode = 'multiple_choice';
+      guessTarget = 'title';
+    } else if (options.difficulty === 'medium' && !options.answerMode && !options.guessTarget) {
+      answerMode = 'multiple_choice';
+      guessTarget = 'mixed';
+    } else if (options.difficulty === 'hard' && !options.answerMode && !options.guessTarget) {
+      answerMode = 'manual';
+      guessTarget = 'both';
+    } else {
+      // Infer clean preset badge if custom choices match a preset exactly
+      if (answerMode === 'multiple_choice' && guessTarget === 'title') difficulty = 'easy';
+      else if (answerMode === 'multiple_choice' && (guessTarget === 'mixed' || guessTarget === 'both')) difficulty = 'medium';
+      else if (answerMode === 'manual' && guessTarget === 'both') difficulty = 'hard';
+      else difficulty = 'custom';
+    }
+
     const wasAlreadyGts = session.activeGame?.type === 'guess_the_song';
     if (session.activeGame?.type === 'guess_the_song') {
       this.teardownGtsTimers(session.activeGame);
@@ -571,7 +958,6 @@ export class GameManager {
         return;
       }
 
-      // Immediately enter loading state and pause room playback while importing playlist
       if (!wasAlreadyGts) {
         this.callbacks.onGtsSuspendPlayback(room);
       }
@@ -583,7 +969,11 @@ export class GameManager {
         phase: 'loading',
         poolId: 'custom',
         poolLabel: 'Custom Playlist',
+        difficulty,
+        answerMode,
+        guessTarget,
         deckKey: 'custom:loading',
+        poolCandidates: [],
         roundIndex: 0,
         totalRounds: requestedRounds,
         currentRound: null,
@@ -599,7 +989,7 @@ export class GameManager {
         roundTimer: null,
         revealTimer: null,
       };
-      this.callbacks.onBroadcastState(room.id, this.getClientState(room.id));
+      this.callbacks.onSyncRoomGameState(room);
 
       try {
         const parsed = await Promise.race([
@@ -609,7 +999,6 @@ export class GameManager {
           ),
         ]);
 
-        // Ensure room hasn't ended/switched games during async import
         if (
           session.activeGame?.type !== 'guess_the_song' ||
           session.activeGame.sessionId !== loadingSessionId
@@ -642,7 +1031,7 @@ export class GameManager {
         ) {
           session.activeGame = null;
           this.callbacks.onGtsRestorePlayback(room);
-          this.callbacks.onBroadcastState(room.id, null);
+          this.callbacks.onSyncRoomGameState(room);
         }
         this.callbacks.onGameError(
           room.id,
@@ -672,7 +1061,7 @@ export class GameManager {
     if (deck.poolSize === 0) {
       session.activeGame = null;
       this.callbacks.onGtsRestorePlayback(room);
-      this.callbacks.onBroadcastState(room.id, null);
+      this.callbacks.onSyncRoomGameState(room);
       this.callbacks.onGameError(room.id, 'No playable songs found for this mode.', requesterSocketId);
       return;
     }
@@ -685,7 +1074,11 @@ export class GameManager {
       phase: 'loading',
       poolId: options.poolId,
       poolLabel,
+      difficulty,
+      answerMode,
+      guessTarget,
       deckKey,
+      poolCandidates: candidates,
       roundIndex: 0,
       totalRounds,
       currentRound: null,
@@ -703,13 +1096,13 @@ export class GameManager {
     };
 
     session.activeGame = gtsState;
-    this.callbacks.onBroadcastState(room.id, this.getClientState(room.id));
+    this.callbacks.onSyncRoomGameState(room);
 
     await this.advanceGtsToNextRound(room, gtsState, deck);
   }
 
   private beginPreloadingNextRound(
-    roomId: string,
+    room: Room,
     game: InternalGtsState,
     deck: ShuffledDeck<GameTrackInput>
   ): void {
@@ -717,17 +1110,17 @@ export class GameManager {
     if (game.nextPreloadPromise || game.nextPreloaded) return;
 
     const sessionId = game.sessionId;
-    game.nextPreloadPromise = this.resolveNextPlayableGtsTrack(roomId, deck, sessionId)
+    const nextRoundNum = game.roundIndex + 1;
+    game.nextPreloadPromise = this.resolveNextPlayableGtsTrack(room.id, deck, game, nextRoundNum)
       .then((prepared) => {
-        const live = this.sessions.get(roomId)?.activeGame;
+        const live = this.sessions.get(room.id)?.activeGame;
         if (!live || live.type !== 'guess_the_song' || live.sessionId !== sessionId) {
           if (prepared) revokeAudioToken(prepared.audio.roundToken);
           return null;
         }
         game.nextPreloaded = prepared;
-        // If we are currently in reveal phase, immediately re-broadcast so clients start buffering nextPreloadAudioUrl
         if (game.phase === 'reveal' && prepared) {
-          this.callbacks.onBroadcastState(roomId, this.getClientState(roomId));
+          this.callbacks.onSyncRoomGameState(room);
         }
         return prepared;
       })
@@ -748,7 +1141,7 @@ export class GameManager {
       game.phase = 'finished';
       game.currentRound = null;
       if (prevToken) revokeAudioToken(prevToken);
-      this.callbacks.onBroadcastState(room.id, this.getClientState(room.id));
+      this.callbacks.onSyncRoomGameState(room);
       return;
     }
 
@@ -763,12 +1156,11 @@ export class GameManager {
     if (!prepared) {
       if (game.phase !== 'loading') {
         game.phase = 'loading';
-        this.callbacks.onBroadcastState(room.id, this.getClientState(room.id));
+        this.callbacks.onSyncRoomGameState(room);
       }
-      prepared = await this.resolveNextPlayableGtsTrack(room.id, deck, game.sessionId);
+      prepared = await this.resolveNextPlayableGtsTrack(room.id, deck, game, nextIdx);
     }
 
-    // Verify game is still live
     const live = this.sessions.get(room.id)?.activeGame;
     if (!live || live.type !== 'guess_the_song' || live.sessionId !== game.sessionId) {
       if (prepared) revokeAudioToken(prepared.audio.roundToken);
@@ -778,10 +1170,9 @@ export class GameManager {
     if (prevToken) revokeAudioToken(prevToken);
 
     if (!prepared) {
-      // No remaining resolvable tracks -> finish gracefully
       game.phase = 'finished';
       game.currentRound = null;
-      this.callbacks.onBroadcastState(room.id, this.getClientState(room.id));
+      this.callbacks.onSyncRoomGameState(room);
       return;
     }
 
@@ -795,7 +1186,6 @@ export class GameManager {
     game.statusFeed = [];
     game.fastestSolver = undefined;
 
-    // Seed statuses for currently connected room users
     for (const u of room.users) {
       game.playerStatuses.set(u.id, {
         userId: u.id,
@@ -805,18 +1195,17 @@ export class GameManager {
         guessedArtist: false,
         guessedTitle: false,
         solved: false,
+        answeredWrong: false,
         pointsEarnedThisRound: 0,
       });
     }
 
-    this.callbacks.onBroadcastState(room.id, this.getClientState(room.id));
+    this.callbacks.onSyncRoomGameState(room);
 
-    // Preload next round in background early so reveal->next transition has zero dead air
     if (game.roundIndex < game.totalRounds) {
-      this.beginPreloadingNextRound(room.id, game, deck);
+      this.beginPreloadingNextRound(room, game, deck);
     }
 
-    // Authoritative server round timeout
     const expectedSessionId = game.sessionId;
     const expectedRoundIdx = game.roundIndex;
     game.roundTimer = setTimeout(() => {
@@ -863,12 +1252,11 @@ export class GameManager {
       this.callbacks.onRecordHistory(room.id, 'guess_the_song', dedupKey);
     }
 
-    // Ensure next round is preloading right now during the 5s reveal window
     if (game.roundIndex < game.totalRounds) {
-      this.beginPreloadingNextRound(room.id, game, deck);
+      this.beginPreloadingNextRound(room, game, deck);
     }
 
-    this.callbacks.onBroadcastState(room.id, this.getClientState(room.id));
+    this.callbacks.onSyncRoomGameState(room);
     this.callbacks.onBroadcastLeaderboard(room.id, this.getLeaderboard(room.id));
 
     const expectedSessionId = game.sessionId;
@@ -891,6 +1279,138 @@ export class GameManager {
     game.revealTimer.unref?.();
   }
 
+  private checkEarlyGtsReveal(
+    room: Room,
+    session: RoomGameSession,
+    game: InternalGtsState
+  ): void {
+    const allDone =
+      room.users.length > 0 &&
+      room.users.every((u) => {
+        const st = game.playerStatuses.get(u.id);
+        return Boolean(st && (st.solved || st.answeredWrong));
+      });
+
+    if (!allDone) return;
+
+    const deck = session.gtsDecks.get(game.deckKey);
+    if (!deck) return;
+
+    const expectedSessionId = game.sessionId;
+    const expectedRoundIdx = game.roundIndex;
+    setTimeout(() => {
+      const liveGame = this.sessions.get(room.id)?.activeGame;
+      if (
+        liveGame &&
+        liveGame.type === 'guess_the_song' &&
+        liveGame.sessionId === expectedSessionId &&
+        liveGame.roundIndex === expectedRoundIdx &&
+        liveGame.phase === 'playing'
+      ) {
+        this.enterGtsRevealPhase(room, liveGame, deck);
+      }
+    }, 450).unref?.();
+  }
+
+  submitGtsChoice(
+    room: Room,
+    user: User,
+    choiceId: string
+  ): { accepted: boolean; correct: boolean; pointsEarned: number } {
+    const session = this.sessions.get(room.id);
+    if (
+      !session ||
+      session.activeGame?.type !== 'guess_the_song' ||
+      session.activeGame.phase !== 'playing' ||
+      session.activeGame.answerMode !== 'multiple_choice'
+    ) {
+      return { accepted: false, correct: false, pointsEarned: 0 };
+    }
+
+    const game = session.activeGame;
+    const currentRound = game.currentRound;
+    if (!currentRound || !currentRound.correctChoiceId) {
+      return { accepted: false, correct: false, pointsEarned: 0 };
+    }
+
+    let status = game.playerStatuses.get(user.id);
+    if (!status) {
+      status = {
+        userId: user.id,
+        username: user.username,
+        avatar: user.avatar,
+        avatarColor: user.avatarColor,
+        guessedArtist: false,
+        guessedTitle: false,
+        solved: false,
+        answeredWrong: false,
+        pointsEarnedThisRound: 0,
+      };
+      game.playerStatuses.set(user.id, status);
+    }
+
+    if (status.solved || status.answeredWrong) {
+      return { accepted: false, correct: false, pointsEarned: 0 };
+    }
+
+    status.selectedChoiceId = choiceId;
+    const isCorrect = choiceId === currentRound.correctChoiceId;
+    const now = Date.now();
+
+    if (isCorrect) {
+      const elapsedMs = Math.max(200, now - game.roundStartServerTime);
+      const remainingRatio = Math.max(
+        0,
+        Math.min(1, (game.roundDurationMs - elapsedMs) / game.roundDurationMs)
+      );
+      const speedBonus = Math.round(10 + 90 * remainingRatio);
+      const pointsEarned = 100 + speedBonus;
+
+      status.solved = true;
+      status.solveTimeMs = elapsedMs;
+      if (currentRound.promptType === 'artist') status.guessedArtist = true;
+      else status.guessedTitle = true;
+      status.pointsEarnedThisRound += pointsEarned;
+
+      if (!game.fastestSolver || elapsedMs < game.fastestSolver.solveTimeMs) {
+        game.fastestSolver = {
+          userId: user.id,
+          username: user.username,
+          solveTimeMs: elapsedMs,
+        };
+      }
+
+      game.statusFeed.push({
+        id: crypto.randomUUID(),
+        userId: user.id,
+        username: user.username,
+        avatar: user.avatar,
+        avatarColor: user.avatarColor,
+        kind: 'solved',
+        text: `${user.username} got it in ${(elapsedMs / 1000).toFixed(1)}s`,
+        timestamp: now,
+      });
+      if (game.statusFeed.length > 16) {
+        game.statusFeed = game.statusFeed.slice(-16);
+      }
+
+      game.roundScores[user.id] = (game.roundScores[user.id] || 0) + pointsEarned;
+      const isFirstSolver = game.fastestSolver?.userId === user.id;
+      this.addScore(session, toPlayerRef(user), pointsEarned, 'gts', isFirstSolver);
+
+      this.callbacks.onSyncRoomGameState(room);
+      this.callbacks.onBroadcastLeaderboard(room.id, this.getLeaderboard(room.id));
+      this.checkEarlyGtsReveal(room, session, game);
+
+      return { accepted: true, correct: true, pointsEarned };
+    }
+
+    status.answeredWrong = true;
+    this.callbacks.onSyncRoomGameState(room);
+    this.checkEarlyGtsReveal(room, session, game);
+    return { accepted: true, correct: false, pointsEarned: 0 };
+  }
+
   submitGtsGuess(
     room: Room,
     user: User,
@@ -907,7 +1427,7 @@ export class GameManager {
       !session ||
       session.activeGame?.type !== 'guess_the_song' ||
       session.activeGame.phase !== 'playing' ||
-      !session.activeGame.currentRound
+      session.activeGame.answerMode !== 'manual'
     ) {
       return { accepted: false, matchedArtist: false, matchedTitle: false, solvedNow: false, pointsEarned: 0 };
     }
@@ -917,6 +1437,7 @@ export class GameManager {
     if (!currentRound) {
       return { accepted: false, matchedArtist: false, matchedTitle: false, solvedNow: false, pointsEarned: 0 };
     }
+
     let status = game.playerStatuses.get(user.id);
     if (!status) {
       status = {
@@ -941,6 +1462,7 @@ export class GameManager {
     }
 
     const target = currentRound.track;
+    const promptType = currentRound.promptType;
     const evalRes = evaluateSongGuess(rawGuess, {
       title: target.title,
       artist: target.artist,
@@ -948,24 +1470,39 @@ export class GameManager {
       alternateArtists: target.alternateArtists,
     });
 
-    const newlyArtist = evalRes.matchedArtist && !status.guessedArtist;
-    const newlyTitle = evalRes.matchedTitle && !status.guessedTitle;
+    const allowArtist = promptType === 'both' || promptType === 'artist';
+    const allowTitle = promptType === 'both' || promptType === 'title';
+
+    const newlyArtist = allowArtist && evalRes.matchedArtist && !status.guessedArtist;
+    const newlyTitle = allowTitle && evalRes.matchedTitle && !status.guessedTitle;
 
     if (!newlyArtist && !newlyTitle) {
       return { accepted: true, matchedArtist: false, matchedTitle: false, solvedNow: false, pointsEarned: 0 };
     }
 
     let pointsEarned = 0;
-    if (newlyArtist) {
+    if (promptType === 'both') {
+      if (newlyArtist) {
+        status.guessedArtist = true;
+        pointsEarned += 50;
+      }
+      if (newlyTitle) {
+        status.guessedTitle = true;
+        pointsEarned += 100;
+      }
+    } else if (promptType === 'artist' && newlyArtist) {
       status.guessedArtist = true;
-      pointsEarned += 50;
-    }
-    if (newlyTitle) {
+      pointsEarned += 100;
+    } else if (promptType === 'title' && newlyTitle) {
       status.guessedTitle = true;
       pointsEarned += 100;
     }
 
-    const solvedNow = status.guessedArtist && status.guessedTitle;
+    const solvedNow =
+      (promptType === 'both' && status.guessedArtist && status.guessedTitle) ||
+      (promptType === 'artist' && status.guessedArtist) ||
+      (promptType === 'title' && status.guessedTitle);
+
     const now = Date.now();
 
     if (solvedNow) {
@@ -975,7 +1512,7 @@ export class GameManager {
         Math.min(1, (game.roundDurationMs - elapsedMs) / game.roundDurationMs)
       );
       const speedBonus = Math.round(10 + 90 * remainingRatio);
-      const fullSolveBonus = 50;
+      const fullSolveBonus = promptType === 'both' ? 50 : 0;
       pointsEarned += speedBonus + fullSolveBonus;
 
       status.solved = true;
@@ -1033,33 +1570,9 @@ export class GameManager {
     const isFirstSolver = solvedNow && game.fastestSolver?.userId === user.id;
     this.addScore(session, toPlayerRef(user), pointsEarned, 'gts', isFirstSolver);
 
-    this.callbacks.onBroadcastState(room.id, this.getClientState(room.id));
+    this.callbacks.onSyncRoomGameState(room);
     this.callbacks.onBroadcastLeaderboard(room.id, this.getLeaderboard(room.id));
-
-    // If every connected player in the room (including solo 1-of-1) has solved, jump cleanly to Reveal!
-    const allSolved =
-      room.users.length > 0 &&
-      room.users.every((u) => game.playerStatuses.get(u.id)?.solved === true);
-
-    if (allSolved) {
-      const deck = session.gtsDecks.get(game.deckKey);
-      if (deck) {
-        const expectedSessionId = game.sessionId;
-        const expectedRoundIdx = game.roundIndex;
-        setTimeout(() => {
-          const liveGame = this.sessions.get(room.id)?.activeGame;
-          if (
-            liveGame &&
-            liveGame.type === 'guess_the_song' &&
-            liveGame.sessionId === expectedSessionId &&
-            liveGame.roundIndex === expectedRoundIdx &&
-            liveGame.phase === 'playing'
-          ) {
-            this.enterGtsRevealPhase(room, liveGame, deck);
-          }
-        }, 450).unref?.();
-      }
-    }
+    this.checkEarlyGtsReveal(room, session, game);
 
     return {
       accepted: true,
@@ -1083,10 +1596,6 @@ export class GameManager {
     return true;
   }
 
-  /**
-   * Anti-spoiler chat guard: detects if a chat message during an active Guess the Song round
-   * matches the hidden track title or artist so solved players cannot leak the answer in chat.
-   */
   isChatSpoiler(roomId: string, text: string): boolean {
     const active = this.sessions.get(roomId)?.activeGame;
     if (
@@ -1118,7 +1627,7 @@ export class GameManager {
     }
 
     session.activeGame = null;
-    this.callbacks.onBroadcastState(room.id, null);
+    this.callbacks.onSyncRoomGameState(room);
 
     if (wasGts) {
       this.callbacks.onGtsRestorePlayback(room);

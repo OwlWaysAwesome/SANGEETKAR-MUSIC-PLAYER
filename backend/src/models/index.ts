@@ -61,6 +61,7 @@ export type LoopMode = 'off' | 'track' | 'queue';
 
 export type GameType = 'globle' | 'guess_the_song';
 export type GlobleThermalTier = 'cold' | 'medium' | 'warm' | 'hot' | 'correct';
+export type GloblePhase = 'playing' | 'round_reveal' | 'finished';
 export type GtsPoolId =
   | 'global-hits'
   | 'bollywood-desi'
@@ -70,6 +71,10 @@ export type GtsPoolId =
   | 'pop-classics'
   | 'custom';
 export type GtsPhase = 'loading' | 'playing' | 'reveal' | 'finished';
+export type GtsDifficulty = 'easy' | 'medium' | 'hard' | 'custom';
+export type GtsAnswerMode = 'multiple_choice' | 'manual';
+export type GtsGuessTarget = 'title' | 'artist' | 'both' | 'mixed';
+export type GtsRoundPromptType = 'title' | 'artist' | 'both';
 
 export interface GamePlayerRef {
   userId: string;
@@ -91,22 +96,62 @@ export interface GlobleGuess {
   timestamp: number;
 }
 
+export interface GloblePlayerProgress {
+  userId: string;
+  username: string;
+  avatar?: string;
+  avatarColor?: string;
+  finished: boolean;
+}
+
+export interface GloblePlayerRoundResult {
+  userId: string;
+  username: string;
+  avatar?: string;
+  avatarColor?: string;
+  solved: boolean;
+  guessCount: number;
+  guesses: GlobleGuess[];
+  pointsEarned: number;
+}
+
+export interface GlobleStandingEntry {
+  userId: string;
+  username: string;
+  avatar?: string;
+  avatarColor?: string;
+  countriesSolved: number;
+  totalGuesses: number;
+  allGuesses: number;
+  totalPoints: number;
+}
+
 export interface GlobleClientState {
   type: 'globle';
+  phase: GloblePhase;
   roundNumber: number;
-  guesses: GlobleGuess[];
-  solved: boolean;
-  revealedByGiveUp?: boolean;
-  solvedBy?: GamePlayerRef;
-  solvedCountry?: {
+  totalRounds: number;
+  maxGuesses: number;
+  myGuesses: GlobleGuess[];
+  guessesRemaining: number;
+  mySolved: boolean;
+  myFinished: boolean;
+  playerProgress: GloblePlayerProgress[];
+  revealedCountry?: {
     code: string;
     name: string;
     lat: number;
     lng: number;
   };
-  solvedInGuesses?: number;
-  pointsAwarded?: number;
+  roundResults?: GloblePlayerRoundResult[];
+  standings: GlobleStandingEntry[];
+  winner?: GlobleStandingEntry | null;
   startedAt: number;
+}
+
+export interface GtsChoiceOption {
+  id: string;
+  label: string;
 }
 
 export interface GtsPlayerRoundStatus {
@@ -117,6 +162,8 @@ export interface GtsPlayerRoundStatus {
   guessedArtist: boolean;
   guessedTitle: boolean;
   solved: boolean;
+  answeredWrong?: boolean;
+  selectedChoiceId?: string;
   solveTimeMs?: number;
   pointsEarnedThisRound: number;
 }
@@ -154,6 +201,10 @@ export interface GtsClientState {
   phase: GtsPhase;
   poolId: GtsPoolId;
   poolLabel: string;
+  difficulty: GtsDifficulty;
+  answerMode: GtsAnswerMode;
+  guessTarget: GtsGuessTarget;
+  roundPromptType: GtsRoundPromptType;
   roundIndex: number;
   totalRounds: number;
   roundToken: string | null;
@@ -163,6 +214,8 @@ export interface GtsClientState {
   roundDurationMs: number;
   revealEndsServerTime?: number;
   nextPreloadAudioUrl?: string | null;
+  choices?: GtsChoiceOption[];
+  correctChoiceId?: string;
   playerStatuses: GtsPlayerRoundStatus[];
   statusFeed: GtsStatusChip[];
   revealTrack?: GtsRevealTrack;
@@ -171,6 +224,13 @@ export interface GtsClientState {
     username: string;
     solveTimeMs: number;
   };
+  winner?: {
+    userId: string;
+    username: string;
+    avatar?: string;
+    avatarColor?: string;
+    score: number;
+  } | null;
   roundHistory: GtsRoundHistoryEntry[];
   roundScores: Record<string, number>;
   startedAt: number;
