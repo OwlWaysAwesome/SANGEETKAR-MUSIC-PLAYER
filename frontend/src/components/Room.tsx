@@ -13,7 +13,7 @@ import Sidebar, { type QueueSubView, type SidebarTab } from './room/Sidebar';
 import GuestNameModal from './GuestNameModal';
 
 const RECENT_ROOMS_KEY = 'sangeetkar_recent_rooms';
-const DEFAULT_PALETTE = { primary: '#aec7d8', secondary: '#d8e5ee', tertiary: '#9db7ca' };
+const DEFAULT_PALETTE = { primary: '#24303d', secondary: '#182029', tertiary: '#202a35' };
 
 function recordRecentRoom(roomId: string) {
   try {
@@ -28,8 +28,8 @@ function recordRecentRoom(roomId: string) {
 }
 
 /**
- * Derives an ultra-low-saturation, high-luminance misty daylight pastel palette from raw RGB.
- * Keeps the room calm, breathable, and easy on the eyes while subtly echoing the active album art.
+ * Derives an ultra-subtle, low-saturation dark mineral ambient palette from raw RGB.
+ * Gently echoes active album art without ever turning bright, neon, or purple-washed.
  */
 function buildAmbientPalette(
   r: number,
@@ -43,7 +43,7 @@ function buildAmbientPalette(
   const min = Math.min(rn, gn, bn);
   const delta = max - min;
 
-  let h = 205;
+  let h = 210;
   if (delta > 0.01) {
     if (max === rn) h = ((gn - bn) / delta + (gn < bn ? 6 : 0)) * 60;
     else if (max === gn) h = ((bn - rn) / delta + 2) * 60;
@@ -53,22 +53,22 @@ function buildAmbientPalette(
   const lRaw = (max + min) / 2;
   const sRaw = delta === 0 ? 0 : delta / (1 - Math.abs(2 * lRaw - 1));
 
-  // If artwork is nearly monochrome, fall back to cool mineral daylight mist
+  // If artwork is nearly monochrome, stay in calm graphite-slate obsidian
   if (sRaw < 0.06) {
-    return { primary: '#b4cad9', secondary: '#d7e4ed', tertiary: '#a0b9cb' };
+    return { primary: '#24303d', secondary: '#182029', tertiary: '#202a35' };
   }
 
-  const s = Math.round(Math.min(34, Math.max(20, sRaw * 40)));
-  const l = Math.round(Math.min(82, Math.max(72, 74 + lRaw * 8)));
-  const h2 = Math.round((h + 26) % 360);
-  const h3 = Math.round((h + 334) % 360);
-  const l2 = Math.min(86, l + 4);
-  const l3 = Math.max(68, l - 4);
+  const s = Math.round(Math.min(28, Math.max(14, sRaw * 32)));
+  const l = Math.round(Math.min(24, Math.max(16, 17 + lRaw * 6)));
+  const h2 = Math.round((h + 24) % 360);
+  const h3 = Math.round((h + 336) % 360);
+  const l2 = Math.max(13, l - 4);
+  const l3 = Math.min(26, l + 2);
 
   return {
     primary: `hsl(${Math.round(h)} ${s}% ${l}%)`,
-    secondary: `hsl(${h2} ${Math.max(18, s - 4)}% ${l2}%)`,
-    tertiary: `hsl(${h3} ${Math.max(18, s - 6)}% ${l3}%)`,
+    secondary: `hsl(${h2} ${Math.max(12, s - 4)}% ${l2}%)`,
+    tertiary: `hsl(${h3} ${Math.max(12, s - 6)}% ${l3}%)`,
   };
 }
 
@@ -345,7 +345,7 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
 
   return (
     <div
-      className="ambient-theme-root h-[100dvh] w-full flex flex-col bg-[#c6d8e4] text-[#16222E] relative overflow-hidden"
+      className="ambient-theme-root h-[100dvh] w-full flex flex-col bg-[#0B0E12] text-[#F5F7FA] relative overflow-hidden"
       style={
         {
           '--ambient-primary': activePalette.primary,
@@ -354,7 +354,7 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
         } as React.CSSProperties
       }
     >
-      {/* Serene Misty Daylight Atmosphere with Ultra-Soft Album-Art Tinting */}
+      {/* Calm Dark Mineral Obsidian Atmosphere with Ultra-Subtle Album-Art Tinting */}
       <div className="ambient-stage" aria-hidden="true">
         <div ref={ambientVeilRef} className="ambient-parallax-layer">
           {veilLayers.map((layerUrl, idx) => (
@@ -435,8 +435,8 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
 
       {/* Free-tier server wake-up pill (only visible while backend cold-starts) */}
       {serverStatus === 'waking' && !sync.clockStats.connected && (
-        <div className="relative z-30 mt-1 mx-auto max-w-[calc(100%-2rem)] px-3.5 py-1.5 rounded-full frosted-anchor text-[11.5px] sm:text-xs font-medium text-[#7A5410] flex items-center gap-2 shrink-0">
-          <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse shrink-0" />
+        <div className="relative z-30 mt-1 mx-auto max-w-[calc(100%-2rem)] px-3.5 py-1.5 rounded-full frosted-anchor text-[11.5px] sm:text-xs font-medium text-amber-200/90 flex items-center gap-2 shrink-0">
+          <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse shrink-0" />
           <span className="truncate">Waking audio server (20 to 30s on first visit)…</span>
         </div>
       )}

@@ -228,7 +228,7 @@ const EmojiPicker: React.FC<EmojiPickerProps> = ({
       {(title || headerExtra || onClose) && (
         <div className="flex items-center justify-between gap-2 px-0.5">
           {title ? (
-            <span className="text-[11px] font-semibold text-[#16222E] truncate">{title}</span>
+            <span className="text-[11px] font-semibold text-[#F5F7FA] truncate">{title}</span>
           ) : (
             <span />
           )}
@@ -238,7 +238,7 @@ const EmojiPicker: React.FC<EmojiPickerProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="w-5 h-5 rounded-full flex items-center justify-center text-[#526577] hover:text-[#16222E] hover:bg-[#16222E]/[0.07] cursor-pointer"
+                className="w-5 h-5 rounded-full flex items-center justify-center text-[#F5F7FA]/55 hover:text-[#F5F7FA] hover:bg-white/[0.09] cursor-pointer"
                 aria-label="Close emoji picker"
               >
                 <X className="w-3 h-3" />
@@ -251,7 +251,7 @@ const EmojiPicker: React.FC<EmojiPickerProps> = ({
       {/* Search + Skin Tone Bar */}
       <div className="relative flex items-center gap-1.5">
         <div className="glass-input flex-1 min-w-0 rounded-full pl-2.5 pr-2 py-1 flex items-center gap-1.5">
-          <Search className="w-3.5 h-3.5 text-[#6B7F92] shrink-0" />
+          <Search className="w-3.5 h-3.5 text-[#F5F7FA]/45 shrink-0" />
           <input
             ref={searchInputRef}
             type="text"
@@ -259,13 +259,13 @@ const EmojiPicker: React.FC<EmojiPickerProps> = ({
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search all emojis…"
             aria-label="Search all emojis"
-            className="flex-1 min-w-0 bg-transparent text-xs text-[#16222E] placeholder:text-[#6B7F92] focus:outline-none"
+            className="flex-1 min-w-0 bg-transparent text-xs text-[#F5F7FA] placeholder:text-[#F5F7FA]/42 focus:outline-none"
           />
           {search && (
             <button
               type="button"
               onClick={() => setSearch('')}
-              className="text-[#6B7F92] hover:text-[#16222E] cursor-pointer"
+              className="text-[#F5F7FA]/45 hover:text-[#F5F7FA] cursor-pointer"
               aria-label="Clear search"
             >
               <X className="w-3 h-3" />
@@ -282,7 +282,7 @@ const EmojiPicker: React.FC<EmojiPickerProps> = ({
           aria-label="Select emoji skin tone"
         >
           <span
-            className="w-3.5 h-3.5 rounded-full ring-1 ring-[#16222E]/20"
+            className="w-3.5 h-3.5 rounded-full ring-1 ring-white/25"
             style={{ backgroundColor: currentToneObj.swatch }}
           />
         </button>
@@ -297,7 +297,7 @@ const EmojiPicker: React.FC<EmojiPickerProps> = ({
                 title={tone.label}
                 aria-label={`${tone.label} skin tone`}
                 className={`w-6 h-6 rounded-full flex items-center justify-center cursor-pointer transition-transform hover:scale-115 ${
-                  skinTone === tone.id ? 'ring-2 ring-[#16222E]' : ''
+                  skinTone === tone.id ? 'ring-2 ring-[#F2F5F8]' : ''
                 }`}
               >
                 <span
@@ -312,7 +312,7 @@ const EmojiPicker: React.FC<EmojiPickerProps> = ({
 
       {/* Category Tabs (hidden while searching) */}
       {!trimmedSearch && (
-        <div className="flex items-center justify-between gap-0.5 px-0.5 pb-1 border-b border-[#16222E]/[0.08]">
+        <div className="flex items-center justify-between gap-0.5 px-0.5 pb-1 border-b border-white/[0.08]">
           <button
             type="button"
             onClick={() => {
@@ -321,8 +321,8 @@ const EmojiPicker: React.FC<EmojiPickerProps> = ({
             }}
             className={`w-6 h-6 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
               activeCategory === 'recent'
-                ? 'bg-[#16222E]/[0.1] text-[#16222E]'
-                : 'text-[#6B7F92] hover:text-[#16222E] hover:bg-[#16222E]/[0.06]'
+                ? 'bg-[#F2F5F8] text-[#0C1015]'
+                : 'text-[#F5F7FA]/50 hover:text-[#F5F7FA] hover:bg-white/[0.08]'
             }`}
             title="Recently used"
             aria-label="Recently used emojis"
@@ -343,8 +343,8 @@ const EmojiPicker: React.FC<EmojiPickerProps> = ({
                 }}
                 className={`w-6 h-6 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
                   isActive
-                    ? 'bg-[#16222E]/[0.1] text-[#16222E]'
-                    : 'text-[#6B7F92] hover:text-[#16222E] hover:bg-[#16222E]/[0.06]'
+                    ? 'bg-[#F2F5F8] text-[#0C1015]'
+                    : 'text-[#F5F7FA]/50 hover:text-[#F5F7FA] hover:bg-white/[0.08]'
                 }`}
                 title={group.name}
                 aria-label={group.name}
@@ -362,13 +362,13 @@ const EmojiPicker: React.FC<EmojiPickerProps> = ({
         className={`${maxHeightClass} overflow-y-auto thin-scroll pr-0.5 overscroll-contain`}
       >
         {isLoading ? (
-          <div className="h-full flex items-center justify-center gap-2 text-xs text-[#526577]">
+          <div className="h-full flex items-center justify-center gap-2 text-xs text-[#F5F7FA]/54">
             <Loader2 className="w-4 h-4 animate-spin" />
             <span>Loading emojis…</span>
           </div>
         ) : trimmedSearch ? (
           searchResults.length === 0 ? (
-            <div className="h-full flex items-center justify-center text-xs text-[#6B7F92]">
+            <div className="h-full flex items-center justify-center text-xs text-[#F5F7FA]/50">
               No emojis match &ldquo;{search.trim()}&rdquo;
             </div>
           ) : (
@@ -382,7 +382,7 @@ const EmojiPicker: React.FC<EmojiPickerProps> = ({
                     onClick={() => handlePick(glyph)}
                     title={entry.name}
                     aria-label={entry.name}
-                    className="h-8 rounded-lg flex items-center justify-center text-[18px] leading-none hover:bg-[#16222E]/[0.08] active:scale-90 transition-transform cursor-pointer"
+                    className="h-8 rounded-lg flex items-center justify-center text-[18px] leading-none hover:bg-white/[0.1] active:scale-90 transition-transform cursor-pointer"
                   >
                     {glyph}
                   </button>
@@ -393,18 +393,18 @@ const EmojiPicker: React.FC<EmojiPickerProps> = ({
         ) : activeCategory === 'recent' ? (
           recentEmojis.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center px-4 gap-1">
-              <p className="text-xs text-[#526577]">No recent emojis yet</p>
+              <p className="text-xs text-[#F5F7FA]/54">No recent emojis yet</p>
               <button
                 type="button"
                 onClick={() => setActiveCategory('smileys_emotion')}
-                className="text-[11px] font-medium text-[#16222E] underline cursor-pointer"
+                className="text-[11px] font-medium text-[#F5F7FA] underline cursor-pointer"
               >
                 Browse all emojis
               </button>
             </div>
           ) : (
             <div className="flex flex-col gap-1.5">
-              <span className="text-[10px] font-medium uppercase tracking-wider text-[#6B7F92] px-1">
+              <span className="text-[10px] font-medium uppercase tracking-wider text-[#F5F7FA]/45 px-1">
                 Recently Used
               </span>
               <div className="grid grid-cols-8 gap-0.5">
@@ -413,7 +413,7 @@ const EmojiPicker: React.FC<EmojiPickerProps> = ({
                     key={glyph}
                     type="button"
                     onClick={() => handlePick(glyph)}
-                    className="h-8 rounded-lg flex items-center justify-center text-[18px] leading-none hover:bg-[#16222E]/[0.08] active:scale-90 transition-transform cursor-pointer"
+                    className="h-8 rounded-lg flex items-center justify-center text-[18px] leading-none hover:bg-white/[0.1] active:scale-90 transition-transform cursor-pointer"
                   >
                     {glyph}
                   </button>
@@ -423,7 +423,7 @@ const EmojiPicker: React.FC<EmojiPickerProps> = ({
           )
         ) : activeGroup ? (
           <div className="flex flex-col gap-1.5">
-            <span className="text-[10px] font-medium uppercase tracking-wider text-[#6B7F92] px-1">
+            <span className="text-[10px] font-medium uppercase tracking-wider text-[#F5F7FA]/45 px-1">
               {activeGroup.name}
             </span>
             <div className="grid grid-cols-8 gap-0.5">
@@ -436,7 +436,7 @@ const EmojiPicker: React.FC<EmojiPickerProps> = ({
                     onClick={() => handlePick(glyph)}
                     title={entry.name}
                     aria-label={entry.name}
-                    className="h-8 rounded-lg flex items-center justify-center text-[18px] leading-none hover:bg-[#16222E]/[0.08] active:scale-90 transition-transform cursor-pointer"
+                    className="h-8 rounded-lg flex items-center justify-center text-[18px] leading-none hover:bg-white/[0.1] active:scale-90 transition-transform cursor-pointer"
                   >
                     {glyph}
                   </button>

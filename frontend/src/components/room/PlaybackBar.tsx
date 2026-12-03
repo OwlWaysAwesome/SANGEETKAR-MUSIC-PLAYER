@@ -192,7 +192,7 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
   const mobileSeekHandlers = makeSeekHandlers(mobileScrubberRef);
 
   const renderVolumeIcon = () => {
-    if (effectiveVolume === 0) return <VolumeX className="w-[17px] h-[17px] text-[#6B7F92]" />;
+    if (effectiveVolume === 0) return <VolumeX className="w-[17px] h-[17px] text-[#F5F7FA]/45" />;
     if (effectiveVolume < 45) return <Volume1 className="w-[17px] h-[17px]" />;
     return <Volume2 className="w-[17px] h-[17px]" />;
   };
@@ -221,8 +221,8 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
             animationDuration: bar.dur,
             backgroundColor:
               idx >= 3 && idx <= 5
-                ? 'rgba(22, 34, 46, 0.78)'
-                : 'rgba(22, 34, 46, 0.34)',
+                ? 'rgba(245, 247, 250, 0.84)'
+                : 'rgba(245, 247, 250, 0.34)',
           }}
         />
       ))}
@@ -232,7 +232,7 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
   return (
     <footer className="relative z-20 w-full shrink-0">
       {/* ================================================================
-          DESKTOP: FLOATING MILKY-FROSTED PLAYBACK DOCK
+          DESKTOP: FLOATING DARK SATIN FROSTED PLAYBACK DOCK
           ================================================================ */}
       <div className="hidden md:flex flex-col items-center px-3 pb-1 pt-1.5">
         <div className="w-full max-w-[820px] frosted-anchor rounded-[26px] px-5 pt-3 pb-3 flex flex-col gap-3 relative">
@@ -257,7 +257,7 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
           >
             {hoverTime !== null && duration > 0 && (
               <div
-                className="absolute -top-6 -translate-x-1/2 px-2.5 py-0.5 rounded-full glass-popover font-mono-num text-[10px] font-medium text-[#16222E] pointer-events-none"
+                className="absolute -top-6 -translate-x-1/2 px-2.5 py-0.5 rounded-full glass-popover font-mono-num text-[10px] font-medium text-[#F5F7FA] pointer-events-none"
                 style={{ left: `${Math.min(96, Math.max(4, hoverPercent))}%` }}
               >
                 {formatTime(hoverTime)}
@@ -265,26 +265,26 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
             )}
 
             <div
-              className={`w-full rounded-full bg-[#16222E]/[0.11] overflow-hidden relative transition-all duration-150 ${
+              className={`w-full rounded-full bg-white/[0.11] overflow-hidden relative transition-all duration-150 ${
                 isDraggingSeek ? 'h-[4.5px]' : 'h-[2.5px] group-hover:h-[4px]'
               }`}
             >
               <div
-                className="absolute inset-y-0 left-0 bg-[#16222E]/[0.18] transition-all duration-300"
+                className="absolute inset-y-0 left-0 bg-white/[0.2] transition-all duration-300"
                 style={{ width: `${bufferedPct}%` }}
               />
               <div
                 className="absolute inset-y-0 left-0 rounded-full"
                 style={{
                   width: `${progressPct}%`,
-                  background: 'linear-gradient(90deg, #526577 0%, #16222E 100%)',
+                  background: 'linear-gradient(90deg, rgba(242,245,248,0.65) 0%, #F2F5F8 100%)',
                 }}
               />
             </div>
 
             {videoId && canControl && (
               <div
-                className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-[#16222E] ring-2 ring-white shadow-sm transition-all duration-150 pointer-events-none ${
+                className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-[#F2F5F8] ring-2 ring-[#0B0E12] shadow-sm transition-all duration-150 pointer-events-none ${
                   isDraggingSeek
                     ? 'opacity-100 scale-120'
                     : 'opacity-0 group-hover:opacity-100 scale-90 group-hover:scale-100'
@@ -295,12 +295,12 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
           </div>
 
           {/* Upper Strip: Track Identity + Waveform + Tabular Timestamps */}
-          <div className="flex items-center gap-3 pb-2.5 border-b border-[#16222E]/[0.07]">
+          <div className="flex items-center gap-3 pb-2.5 border-b border-white/[0.08]">
             <button
               type="button"
               onClick={currentTrack ? onToggleLyrics : undefined}
               disabled={!currentTrack}
-              className="relative w-9 h-9 rounded-xl overflow-hidden bg-[#16222E]/[0.06] ring-1 ring-[#16222E]/[0.08] shrink-0 group cursor-pointer disabled:cursor-default"
+              className="relative w-9 h-9 rounded-xl overflow-hidden bg-white/[0.06] ring-1 ring-white/[0.1] shrink-0 group cursor-pointer disabled:cursor-default"
               title={currentTrack ? (showLyrics ? 'Return to 3D Deck' : 'Open Cinema Lyrics') : undefined}
             >
               {thumbnailUrl ? (
@@ -311,16 +311,16 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
                 />
               ) : (
                 <div className="w-full h-full flex items-center justify-center">
-                  <Disc3 className="w-4 h-4 text-[#6B7F92]" />
+                  <Disc3 className="w-4 h-4 text-[#F5F7FA]/35" />
                 </div>
               )}
             </button>
 
             <div className="min-w-0 flex-1">
-              <p className="text-[13px] font-semibold text-[#16222E] truncate leading-snug">
+              <p className="text-[13px] font-semibold text-[#F5F7FA] truncate leading-snug">
                 {currentTrack ? currentTrack.title : 'Nothing playing'}
               </p>
-              <p className="text-[11px] text-[#526577] truncate mt-0.5">
+              <p className="text-[11px] text-[#F5F7FA]/55 truncate mt-0.5">
                 {currentTrack ? currentTrack.author : 'Search above or paste a link'}
               </p>
             </div>
@@ -330,12 +330,12 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
             <button
               type="button"
               onClick={() => setShowRemaining((v) => !v)}
-              className="font-mono-num text-[11px] font-medium text-[#16222E] hover:text-[#4A5E70] shrink-0 pr-0.5 cursor-pointer transition-colors flex items-center gap-1.5"
+              className="font-mono-num text-[11px] font-medium text-[#F5F7FA] hover:text-white shrink-0 pr-0.5 cursor-pointer transition-colors flex items-center gap-1.5"
               title="Toggle elapsed and remaining time"
             >
               <span>{formatTime(progress)}</span>
-              <span className="text-[#6B7F92]">·</span>
-              <span className="text-[#526577]">
+              <span className="text-[#F5F7FA]/35">·</span>
+              <span className="text-[#F5F7FA]/55">
                 {showRemaining && duration > 0 ? `-${formatTime(remainingSec)}` : formatTime(duration)}
               </span>
             </button>
@@ -348,7 +348,7 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
               <button
                 type="button"
                 onClick={onToggleMute}
-                className="tactile-icon w-8 h-8 rounded-full flex items-center justify-center text-[#4A5E70] hover:text-[#16222E] hover:bg-[#16222E]/[0.06] cursor-pointer"
+                className="tactile-icon w-8 h-8 rounded-full flex items-center justify-center text-[#F5F7FA]/65 hover:text-[#F5F7FA] hover:bg-white/[0.07] cursor-pointer"
                 title={isMuted ? 'Unmute' : 'Mute'}
                 aria-label={isMuted ? 'Unmute' : 'Mute'}
               >
@@ -376,17 +376,17 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
                 className="relative w-24 h-6 flex items-center group cursor-pointer touch-none"
               >
                 <div
-                  className={`w-full rounded-full bg-[#16222E]/[0.12] overflow-hidden transition-all duration-150 ${
+                  className={`w-full rounded-full bg-white/[0.12] overflow-hidden transition-all duration-150 ${
                     isDraggingVolume ? 'h-[6px]' : 'h-[4px] group-hover:h-[5px]'
                   }`}
                 >
                   <div
-                    className="h-full rounded-full bg-[#16222E]"
+                    className="h-full rounded-full bg-[#F2F5F8]"
                     style={{ width: `${effectiveVolume}%` }}
                   />
                 </div>
                 <div
-                  className={`absolute w-3 h-3 rounded-full bg-[#16222E] ring-2 ring-white shadow-sm -translate-x-1/2 pointer-events-none transition-transform duration-150 ${
+                  className={`absolute w-3 h-3 rounded-full bg-[#F2F5F8] ring-2 ring-[#0B0E12] shadow-sm -translate-x-1/2 pointer-events-none transition-transform duration-150 ${
                     isDraggingVolume ? 'scale-115 opacity-100' : 'opacity-0 group-hover:opacity-100 scale-95'
                   }`}
                   style={{ left: `${effectiveVolume}%` }}
@@ -394,14 +394,14 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
               </div>
             </div>
 
-            {/* Center: Monochrome Transport Cluster with Solid Dark-Slate Play Ring */}
+            {/* Center: Monochrome Transport Cluster with Luminous Alabaster Play Ring */}
             <div className="flex items-center gap-4 sm:gap-5">
               <button
                 type="button"
                 onClick={onToggleShuffle}
                 disabled={!canControl}
                 className={`tactile-icon relative w-8 h-8 rounded-full flex items-center justify-center cursor-pointer disabled:opacity-30 ${
-                  isShuffle ? 'text-[#16222E]' : 'text-[#6B7F92] hover:text-[#16222E]'
+                  isShuffle ? 'text-[#F5F7FA]' : 'text-[#F5F7FA]/45 hover:text-[#F5F7FA]'
                 }`}
                 title="Shuffle queue"
                 aria-label="Shuffle queue"
@@ -409,7 +409,7 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
               >
                 <Shuffle className="w-[16px] h-[16px]" />
                 {isShuffle && (
-                  <span className="absolute bottom-0.5 w-1 h-1 rounded-full bg-[#16222E]" />
+                  <span className="absolute bottom-0.5 w-1 h-1 rounded-full bg-[#F2F5F8]" />
                 )}
               </button>
 
@@ -417,7 +417,7 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
                 type="button"
                 onClick={onPlayPrevious}
                 disabled={!canControl || !canGoPrevious}
-                className="tactile-icon w-9 h-9 rounded-full flex items-center justify-center text-[#16222E] hover:bg-[#16222E]/[0.07] cursor-pointer disabled:opacity-25 disabled:hover:bg-transparent"
+                className="tactile-icon w-9 h-9 rounded-full flex items-center justify-center text-[#F5F7FA] hover:bg-white/[0.08] cursor-pointer disabled:opacity-25 disabled:hover:bg-transparent"
                 title="Previous track"
                 aria-label="Previous track"
               >
@@ -428,7 +428,7 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
                 type="button"
                 onClick={onTogglePlay}
                 disabled={!videoId || !canControl}
-                className="glass-play-ring w-11 h-11 rounded-full text-white flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-default"
+                className="glass-play-ring w-11 h-11 rounded-full text-[#0C1015] flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-default"
                 title={isPlaying ? 'Pause' : 'Play'}
                 aria-label={isPlaying ? 'Pause' : 'Play'}
               >
@@ -445,7 +445,7 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
                 type="button"
                 onClick={onPlayNext}
                 disabled={!canControl || !canGoNext}
-                className="tactile-icon w-9 h-9 rounded-full flex items-center justify-center text-[#16222E] hover:bg-[#16222E]/[0.07] cursor-pointer disabled:opacity-25 disabled:hover:bg-transparent"
+                className="tactile-icon w-9 h-9 rounded-full flex items-center justify-center text-[#F5F7FA] hover:bg-white/[0.08] cursor-pointer disabled:opacity-25 disabled:hover:bg-transparent"
                 title="Next track"
                 aria-label="Next track"
               >
@@ -457,7 +457,7 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
                 onClick={onCycleLoop}
                 disabled={!canControl}
                 className={`tactile-icon relative w-8 h-8 rounded-full flex items-center justify-center cursor-pointer disabled:opacity-30 ${
-                  loopMode !== 'off' ? 'text-[#16222E]' : 'text-[#6B7F92] hover:text-[#16222E]'
+                  loopMode !== 'off' ? 'text-[#F5F7FA]' : 'text-[#F5F7FA]/45 hover:text-[#F5F7FA]'
                 }`}
                 title={
                   loopMode === 'off'
@@ -474,7 +474,7 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
                   <Repeat className="w-[16px] h-[16px]" />
                 )}
                 {loopMode !== 'off' && (
-                  <span className="absolute bottom-0.5 w-1 h-1 rounded-full bg-[#16222E]" />
+                  <span className="absolute bottom-0.5 w-1 h-1 rounded-full bg-[#F2F5F8]" />
                 )}
               </button>
             </div>
@@ -486,8 +486,8 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
                 onClick={onToggleLyrics}
                 className={`tactile-icon relative w-9 h-9 rounded-full flex items-center justify-center cursor-pointer ${
                   showLyrics
-                    ? 'bg-[#16222E] text-white shadow-xs'
-                    : 'text-[#4A5E70] hover:text-[#16222E] hover:bg-[#16222E]/[0.06]'
+                    ? 'bg-[#F2F5F8] text-[#0C1015] shadow-xs'
+                    : 'text-[#F5F7FA]/65 hover:text-[#F5F7FA] hover:bg-white/[0.08]'
                 }`}
                 title="Cinema lyrics"
                 aria-label="Toggle cinema lyrics"
@@ -499,13 +499,13 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
               <button
                 type="button"
                 onClick={onOpenChat}
-                className="relative tactile-icon w-9 h-9 rounded-full flex items-center justify-center text-[#4A5E70] hover:text-[#16222E] hover:bg-[#16222E]/[0.06] cursor-pointer"
+                className="relative tactile-icon w-9 h-9 rounded-full flex items-center justify-center text-[#F5F7FA]/65 hover:text-[#F5F7FA] hover:bg-white/[0.08] cursor-pointer"
                 title="Room chat"
                 aria-label="Open room chat"
               >
                 <MessageCircle className="w-[17px] h-[17px]" />
                 {unreadChatCount > 0 && (
-                  <span className="absolute top-1 right-1 min-w-[15px] h-[15px] px-1 rounded-full font-mono-num text-[9px] font-semibold bg-[#16222E] text-white flex items-center justify-center ring-2 ring-white">
+                  <span className="absolute top-1 right-1 min-w-[15px] h-[15px] px-1 rounded-full font-mono-num text-[9px] font-semibold bg-[#F2F5F8] text-[#0C1015] flex items-center justify-center ring-2 ring-[#151B22]">
                     {unreadChatCount > 9 ? '9+' : unreadChatCount}
                   </span>
                 )}
@@ -516,15 +516,15 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
                 onClick={onToggleSidebar}
                 className={`relative tactile-icon w-9 h-9 rounded-full flex items-center justify-center cursor-pointer ${
                   isSidebarOpen
-                    ? 'bg-[#16222E]/[0.09] text-[#16222E]'
-                    : 'text-[#4A5E70] hover:text-[#16222E] hover:bg-[#16222E]/[0.06]'
+                    ? 'bg-[#F2F5F8] text-[#0C1015]'
+                    : 'text-[#F5F7FA]/65 hover:text-[#F5F7FA] hover:bg-white/[0.08]'
                 }`}
                 title={isSidebarOpen ? 'Hide side panel' : 'Open Queue, Chat and Room panel'}
                 aria-label="Toggle side panel"
               >
                 <PanelRight className="w-[17px] h-[17px]" />
                 {suggestionCount > 0 && !isSidebarOpen && (
-                  <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#16222E] ring-2 ring-white" />
+                  <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#F2F5F8] ring-2 ring-[#151B22]" />
                 )}
               </button>
             </div>
@@ -533,7 +533,7 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
       </div>
 
       {/* ================================================================
-          MOBILE: FLOATING MILKY-FROSTED CAPSULE + TRANSPORT + QUICK DOCK
+          MOBILE: FLOATING DARK FROSTED CAPSULE + TRANSPORT + QUICK DOCK
           ================================================================ */}
       <div className="flex md:hidden flex-col px-4 pb-[max(0.85rem,env(safe-area-inset-bottom))] pt-1 max-w-[420px] mx-auto w-full gap-3">
         {/* Mobile Frosted Track Capsule */}
@@ -550,22 +550,22 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
             className="absolute top-0 -translate-y-1/2 left-6 right-6 h-6 flex items-center touch-none cursor-pointer z-20"
           >
             <div
-              className={`w-full rounded-full bg-[#16222E]/[0.12] overflow-hidden relative transition-all duration-150 ${
+              className={`w-full rounded-full bg-white/[0.12] overflow-hidden relative transition-all duration-150 ${
                 isDraggingSeek ? 'h-[4px]' : 'h-[2.5px]'
               }`}
             >
               <div
-                className="absolute inset-y-0 left-0 bg-[#16222E]/[0.2]"
+                className="absolute inset-y-0 left-0 bg-white/[0.2]"
                 style={{ width: `${bufferedPct}%` }}
               />
               <div
-                className="absolute inset-y-0 left-0 rounded-full bg-[#16222E]"
+                className="absolute inset-y-0 left-0 rounded-full bg-[#F2F5F8]"
                 style={{ width: `${progressPct}%` }}
               />
             </div>
             {videoId && canControl && (
               <div
-                className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 rounded-full bg-[#16222E] ring-2 ring-white shadow-sm pointer-events-none transition-all duration-150 ${
+                className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 rounded-full bg-[#F2F5F8] ring-2 ring-[#0B0E12] shadow-sm pointer-events-none transition-all duration-150 ${
                   isDraggingSeek ? 'w-3 h-3 opacity-100' : 'w-2 h-2 opacity-90'
                 }`}
                 style={{ left: `${progressPct}%` }}
@@ -573,7 +573,7 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
             )}
           </div>
 
-          <div className="w-8 h-8 rounded-lg overflow-hidden bg-[#16222E]/[0.07] ring-1 ring-[#16222E]/[0.08] shrink-0">
+          <div className="w-8 h-8 rounded-lg overflow-hidden bg-white/[0.06] ring-1 ring-white/[0.1] shrink-0">
             {thumbnailUrl ? (
               <img
                 src={thumbnailUrl}
@@ -582,16 +582,16 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
               />
             ) : (
               <div className="w-full h-full flex items-center justify-center">
-                <Disc3 className="w-4 h-4 text-[#6B7F92]" />
+                <Disc3 className="w-4 h-4 text-[#F5F7FA]/35" />
               </div>
             )}
           </div>
 
           <div className="min-w-0 flex-1">
-            <p className="text-xs font-semibold text-[#16222E] truncate leading-tight">
+            <p className="text-xs font-semibold text-[#F5F7FA] truncate leading-tight">
               {currentTrack ? currentTrack.title : 'Nothing playing'}
             </p>
-            <p className="text-[10.5px] text-[#526577] truncate mt-0.5">
+            <p className="text-[10.5px] text-[#F5F7FA]/55 truncate mt-0.5">
               {currentTrack ? currentTrack.author : 'Tap search to start'}
             </p>
           </div>
@@ -601,10 +601,10 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
           <button
             type="button"
             onClick={() => setShowRemaining((v) => !v)}
-            className="font-mono-num text-[10px] font-medium text-[#4A5E70] shrink-0 pr-1 cursor-pointer flex items-center gap-1"
+            className="font-mono-num text-[10px] font-medium text-[#F5F7FA]/55 shrink-0 pr-1 cursor-pointer flex items-center gap-1"
           >
-            <span className="text-[#16222E]">{formatTime(progress)}</span>
-            <span className="text-[#6B7F92]">·</span>
+            <span className="text-[#F5F7FA]">{formatTime(progress)}</span>
+            <span className="text-[#F5F7FA]/35">·</span>
             <span>{showRemaining && duration > 0 ? `-${formatTime(remainingSec)}` : formatTime(duration)}</span>
           </button>
         </div>
@@ -616,13 +616,13 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
             onClick={onToggleShuffle}
             disabled={!canControl}
             className={`tactile-icon relative w-10 h-10 rounded-full flex items-center justify-center disabled:opacity-30 ${
-              isShuffle ? 'text-[#16222E]' : 'text-[#526577]'
+              isShuffle ? 'text-[#F5F7FA]' : 'text-[#F5F7FA]/50'
             }`}
             aria-label="Shuffle queue"
           >
             <Shuffle className="w-[18px] h-[18px]" />
             {isShuffle && (
-              <span className="absolute bottom-1 w-1 h-1 rounded-full bg-[#16222E]" />
+              <span className="absolute bottom-1 w-1 h-1 rounded-full bg-[#F2F5F8]" />
             )}
           </button>
 
@@ -630,7 +630,7 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
             type="button"
             onClick={onPlayPrevious}
             disabled={!canControl || !canGoPrevious}
-            className="tactile-icon w-11 h-11 rounded-full flex items-center justify-center text-[#16222E] disabled:opacity-25"
+            className="tactile-icon w-11 h-11 rounded-full flex items-center justify-center text-[#F5F7FA] disabled:opacity-25"
             aria-label="Previous track"
           >
             <SkipBack className="w-6 h-6 fill-current" />
@@ -640,7 +640,7 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
             type="button"
             onClick={onTogglePlay}
             disabled={!videoId || !canControl}
-            className="glass-play-ring w-14 h-14 rounded-full text-white flex items-center justify-center disabled:opacity-35"
+            className="glass-play-ring w-14 h-14 rounded-full text-[#0C1015] flex items-center justify-center disabled:opacity-35"
             aria-label={isPlaying ? 'Pause' : 'Play'}
           >
             {isBuffering ? (
@@ -656,7 +656,7 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
             type="button"
             onClick={onPlayNext}
             disabled={!canControl || !canGoNext}
-            className="tactile-icon w-11 h-11 rounded-full flex items-center justify-center text-[#16222E] disabled:opacity-25"
+            className="tactile-icon w-11 h-11 rounded-full flex items-center justify-center text-[#F5F7FA] disabled:opacity-25"
             aria-label="Next track"
           >
             <SkipForward className="w-6 h-6 fill-current" />
@@ -667,7 +667,7 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
             onClick={onCycleLoop}
             disabled={!canControl}
             className={`tactile-icon relative w-10 h-10 rounded-full flex items-center justify-center disabled:opacity-30 ${
-              loopMode !== 'off' ? 'text-[#16222E]' : 'text-[#526577]'
+              loopMode !== 'off' ? 'text-[#F5F7FA]' : 'text-[#F5F7FA]/50'
             }`}
             aria-label="Cycle repeat mode"
           >
@@ -677,31 +677,31 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
               <Repeat className="w-[18px] h-[18px]" />
             )}
             {loopMode !== 'off' && (
-              <span className="absolute bottom-1 w-1 h-1 rounded-full bg-[#16222E]" />
+              <span className="absolute bottom-1 w-1 h-1 rounded-full bg-[#F2F5F8]" />
             )}
           </button>
         </div>
 
-        {/* Floating Milky-Frosted Mobile Bottom Quick Dock */}
+        {/* Floating Dark Frosted Mobile Bottom Quick Dock */}
         <div className="glass-dock rounded-full px-3 py-1.5 flex items-center justify-between gap-1.5">
           <button
             type="button"
             onClick={onForceResync}
-            className="flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-full hover:bg-[#16222E]/[0.05] transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-full hover:bg-white/[0.06] transition-colors cursor-pointer"
             title="Tap to resync audio"
           >
             <span className="flex items-end gap-[2px] h-2.5" aria-hidden="true">
               <span
-                className={`w-[2px] h-full rounded-full bg-[#16222E] eq-bar ${!isPlaying ? 'eq-paused' : ''}`}
+                className={`w-[2px] h-full rounded-full bg-[#F2F5F8] eq-bar ${!isPlaying ? 'eq-paused' : ''}`}
               />
               <span
-                className={`w-[2px] h-full rounded-full bg-[#16222E] eq-bar eq-bar-2 ${!isPlaying ? 'eq-paused' : ''}`}
+                className={`w-[2px] h-full rounded-full bg-[#F2F5F8] eq-bar eq-bar-2 ${!isPlaying ? 'eq-paused' : ''}`}
               />
               <span
-                className={`w-[2px] h-full rounded-full bg-[#16222E] eq-bar eq-bar-3 ${!isPlaying ? 'eq-paused' : ''}`}
+                className={`w-[2px] h-full rounded-full bg-[#F2F5F8] eq-bar eq-bar-3 ${!isPlaying ? 'eq-paused' : ''}`}
               />
             </span>
-            <span className="font-mono-num text-[10.5px] font-medium text-[#4A5E70]">
+            <span className="font-mono-num text-[10.5px] font-medium text-[#F5F7FA]/70">
               {mobileSyncText}
             </span>
           </button>
@@ -710,7 +710,7 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
             <button
               type="button"
               onClick={() => onMobileOpenSheet('search')}
-              className="tactile-icon w-9 h-9 rounded-full flex items-center justify-center text-[#4A5E70] hover:text-[#16222E] hover:bg-[#16222E]/[0.06]"
+              className="tactile-icon w-9 h-9 rounded-full flex items-center justify-center text-[#F5F7FA]/65 hover:text-[#F5F7FA] hover:bg-white/[0.08]"
               aria-label={canControl ? 'Search or import track' : 'Suggest a song or playlist'}
             >
               <Search className="w-[17px] h-[17px]" />
@@ -719,12 +719,12 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
             <button
               type="button"
               onClick={() => onMobileOpenSheet('chat')}
-              className="relative tactile-icon w-9 h-9 rounded-full flex items-center justify-center text-[#4A5E70] hover:text-[#16222E] hover:bg-[#16222E]/[0.06]"
+              className="relative tactile-icon w-9 h-9 rounded-full flex items-center justify-center text-[#F5F7FA]/65 hover:text-[#F5F7FA] hover:bg-white/[0.08]"
               aria-label="Open room chat"
             >
               <MessageCircle className="w-[17px] h-[17px]" />
               {unreadChatCount > 0 && (
-                <span className="absolute top-1.5 right-1 min-w-[14px] h-[14px] px-0.5 rounded-full font-mono-num text-[8.5px] font-semibold bg-[#16222E] text-white flex items-center justify-center">
+                <span className="absolute top-1.5 right-1 min-w-[14px] h-[14px] px-0.5 rounded-full font-mono-num text-[8.5px] font-semibold bg-[#F2F5F8] text-[#0C1015] flex items-center justify-center">
                   {unreadChatCount > 9 ? '9+' : unreadChatCount}
                 </span>
               )}
@@ -735,8 +735,8 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
               onClick={onToggleLyrics}
               className={`tactile-icon w-9 h-9 rounded-full flex items-center justify-center ${
                 showLyrics
-                  ? 'bg-[#16222E] text-white'
-                  : 'text-[#4A5E70] hover:text-[#16222E] hover:bg-[#16222E]/[0.06]'
+                  ? 'bg-[#F2F5F8] text-[#0C1015]'
+                  : 'text-[#F5F7FA]/65 hover:text-[#F5F7FA] hover:bg-white/[0.08]'
               }`}
               aria-label="Toggle cinema lyrics"
             >
@@ -746,17 +746,17 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
             <button
               type="button"
               onClick={() => onMobileOpenSheet('queue')}
-              className="relative tactile-icon h-9 px-2.5 rounded-full flex items-center gap-1 text-[#16222E] hover:bg-[#16222E]/[0.06]"
+              className="relative tactile-icon h-9 px-2.5 rounded-full flex items-center gap-1 text-[#F5F7FA] hover:bg-white/[0.08]"
               aria-label="Open queue and requests"
             >
               <ListMusic className="w-[17px] h-[17px]" />
               {(queueCount > 0 || suggestionCount > 0) && (
-                <span className="font-mono-num text-[11px] font-medium text-[#16222E]">
+                <span className="font-mono-num text-[11px] font-medium text-[#F5F7FA]">
                   {queueCount + suggestionCount}
                 </span>
               )}
               {suggestionCount > 0 && (
-                <span className="absolute top-1.5 right-1 w-1.5 h-1.5 rounded-full bg-[#16222E]" />
+                <span className="absolute top-1.5 right-1 w-1.5 h-1.5 rounded-full bg-[#F2F5F8]" />
               )}
             </button>
           </div>

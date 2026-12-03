@@ -23,51 +23,51 @@ const VinylDiscArtwork: React.FC<{ idSuffix: string }> = ({ idSuffix }) => {
       aria-hidden="true"
     >
       <defs>
-        <radialGradient id={`vinyl-body-${idSuffix}`} cx="38%" cy="30%" r="72%">
-          <stop offset="0%" stopColor="#314459" />
-          <stop offset="32%" stopColor="#1D2B3B" />
-          <stop offset="72%" stopColor="#131D29" />
-          <stop offset="100%" stopColor="#0E1620" />
+        <radialGradient id={`vinyl-body-${idSuffix}`} cx="36%" cy="28%" r="74%">
+          <stop offset="0%" stopColor="#2A3440" />
+          <stop offset="30%" stopColor="#1B222C" />
+          <stop offset="70%" stopColor="#12171F" />
+          <stop offset="100%" stopColor="#0C1016" />
         </radialGradient>
 
-        <linearGradient id={`vinyl-rim-${idSuffix}`} x1="15%" y1="10%" x2="85%" y2="90%">
-          <stop offset="0%" stopColor="rgba(255,255,255,0.85)" />
-          <stop offset="35%" stopColor="rgba(216,232,244,0.42)" />
-          <stop offset="70%" stopColor="rgba(162,188,210,0.18)" />
-          <stop offset="100%" stopColor="rgba(255,255,255,0.48)" />
+        <linearGradient id={`vinyl-rim-${idSuffix}`} x1="12%" y1="8%" x2="88%" y2="92%">
+          <stop offset="0%" stopColor="rgba(232,242,252,0.72)" />
+          <stop offset="32%" stopColor="rgba(182,200,218,0.34)" />
+          <stop offset="68%" stopColor="rgba(124,142,162,0.16)" />
+          <stop offset="100%" stopColor="rgba(218,230,242,0.36)" />
         </linearGradient>
 
         <linearGradient id={`sheen-a-${idSuffix}`} x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="rgba(255,255,255,0.28)" />
-          <stop offset="45%" stopColor="rgba(202,224,240,0.08)" />
+          <stop offset="0%" stopColor="rgba(226,238,250,0.26)" />
+          <stop offset="45%" stopColor="rgba(186,204,222,0.08)" />
           <stop offset="100%" stopColor="rgba(255,255,255,0)" />
         </linearGradient>
 
         <linearGradient id={`sheen-b-${idSuffix}`} x1="100%" y1="100%" x2="10%" y2="10%">
-          <stop offset="0%" stopColor="rgba(214,232,245,0.22)" />
-          <stop offset="50%" stopColor="rgba(214,232,245,0.04)" />
+          <stop offset="0%" stopColor="rgba(196,214,232,0.2)" />
+          <stop offset="50%" stopColor="rgba(196,214,232,0.04)" />
           <stop offset="100%" stopColor="rgba(255,255,255,0)" />
         </linearGradient>
 
-        <radialGradient id={`pearl-label-${idSuffix}`} cx="36%" cy="32%" r="68%">
-          <stop offset="0%" stopColor="#FFFFFF" />
-          <stop offset="48%" stopColor="#EBF2F7" />
-          <stop offset="85%" stopColor="#D3E0EA" />
-          <stop offset="100%" stopColor="#BFCFDC" />
+        <radialGradient id={`pearl-label-${idSuffix}`} cx="35%" cy="30%" r="70%">
+          <stop offset="0%" stopColor="#E6EDF4" />
+          <stop offset="46%" stopColor="#CDD8E3" />
+          <stop offset="84%" stopColor="#B1BFCB" />
+          <stop offset="100%" stopColor="#94A4B4" />
         </radialGradient>
       </defs>
 
-      {/* Outer smoked-crystal bevel halo */}
-      <circle cx="200" cy="200" r="196" fill="rgba(255,255,255,0.14)" />
+      {/* Outer subtle cool-silver bevel edge */}
+      <circle cx="200" cy="200" r="195.5" fill="rgba(206,222,238,0.09)" />
 
-      {/* Main matte charcoal-indigo vinyl body */}
+      {/* Main smoked graphite-obsidian vinyl body */}
       <circle
         cx="200"
         cy="200"
         r="192"
         fill={`url(#vinyl-body-${idSuffix})`}
         stroke={`url(#vinyl-rim-${idSuffix})`}
-        strokeWidth="2"
+        strokeWidth="2.1"
       />
 
       {/* Subtle studio conical light reflections */}
@@ -80,34 +80,34 @@ const VinylDiscArtwork: React.FC<{ idSuffix: string }> = ({ idSuffix }) => {
         fill={`url(#sheen-b-${idSuffix})`}
       />
 
-      {/* Finely etched concentric micro-grooves */}
+      {/* Finely etched concentric micro-grooves catching cool-silver light */}
       {grooves.map((r, i) => (
         <circle
           key={r}
           cx="200"
           cy="200"
           r={r}
-          stroke={i % 3 === 0 ? 'rgba(220, 234, 245, 0.14)' : 'rgba(255, 255, 255, 0.065)'}
+          stroke={i % 3 === 0 ? 'rgba(216, 230, 244, 0.16)' : 'rgba(255, 255, 255, 0.065)'}
           strokeWidth={i % 4 === 0 ? '0.9' : '0.6'}
         />
       ))}
 
       {/* Crisp upper-left studio arc highlights along grooves */}
       <path
-        d="M 62 128 A 156 156 0 0 1 224 46"
-        stroke="rgba(255,255,255,0.34)"
-        strokeWidth="1.2"
+        d="M 58 124 A 158 158 0 0 1 228 44"
+        stroke="rgba(235,244,252,0.42)"
+        strokeWidth="1.25"
         strokeLinecap="round"
       />
       <path
-        d="M 88 142 A 126 126 0 0 1 218 76"
-        stroke="rgba(232,242,250,0.24)"
+        d="M 86 140 A 126 126 0 0 1 218 76"
+        stroke="rgba(220,234,248,0.28)"
         strokeWidth="0.95"
         strokeLinecap="round"
       />
       <path
         d="M 332 276 A 152 152 0 0 1 182 351"
-        stroke="rgba(210,228,242,0.22)"
+        stroke="rgba(196,214,232,0.22)"
         strokeWidth="1.05"
         strokeLinecap="round"
       />
@@ -117,59 +117,59 @@ const VinylDiscArtwork: React.FC<{ idSuffix: string }> = ({ idSuffix }) => {
         cx="200"
         cy="200"
         r="74"
-        fill="rgba(12, 19, 28, 0.55)"
-        stroke="rgba(255,255,255,0.16)"
+        fill="rgba(9, 12, 17, 0.65)"
+        stroke="rgba(220,232,244,0.18)"
         strokeWidth="0.9"
       />
 
-      {/* Refined satin-pearl center label */}
+      {/* Refined brushed-silver / muted-pearl center label */}
       <circle
         cx="200"
         cy="200"
         r="64"
         fill={`url(#pearl-label-${idSuffix})`}
-        stroke="rgba(255,255,255,0.9)"
+        stroke="rgba(255,255,255,0.55)"
         strokeWidth="1.2"
       />
       <circle
         cx="200"
         cy="200"
         r="53"
-        stroke="rgba(22, 34, 46, 0.14)"
+        stroke="rgba(12, 16, 22, 0.16)"
         strokeWidth="0.75"
       />
       <circle
         cx="200"
         cy="200"
         r="24"
-        stroke="rgba(22, 34, 46, 0.11)"
+        stroke="rgba(12, 16, 22, 0.12)"
         strokeWidth="0.7"
       />
 
-      {/* Minimalist center waveform mark etched on satin-pearl label */}
-      <rect x="192.5" y="160" width="2.1" height="6.5" rx="1.05" fill="#16222E" opacity="0.45" />
-      <rect x="196.7" y="157" width="2.1" height="12.5" rx="1.05" fill="#16222E" opacity="0.65" />
-      <rect x="200.9" y="158.5" width="2.1" height="9.5" rx="1.05" fill="#16222E" opacity="0.58" />
-      <rect x="205.1" y="161" width="2.1" height="4.5" rx="1.05" fill="#16222E" opacity="0.38" />
+      {/* Minimalist center waveform mark etched on muted-pearl label */}
+      <rect x="192.5" y="160" width="2.1" height="6.5" rx="1.05" fill="#0F151D" opacity="0.52" />
+      <rect x="196.7" y="157" width="2.1" height="12.5" rx="1.05" fill="#0F151D" opacity="0.74" />
+      <rect x="200.9" y="158.5" width="2.1" height="9.5" rx="1.05" fill="#0F151D" opacity="0.64" />
+      <rect x="205.1" y="161" width="2.1" height="4.5" rx="1.05" fill="#0F151D" opacity="0.44" />
 
       {/* Precision spindle center well */}
       <circle
         cx="200"
         cy="200"
         r="9.5"
-        fill="#192634"
-        stroke="rgba(255,255,255,0.85)"
-        strokeWidth="1.5"
+        fill="#10151C"
+        stroke="rgba(255,255,255,0.65)"
+        strokeWidth="1.4"
       />
-      <circle cx="200" cy="200" r="3.5" fill="#D4E2EC" />
+      <circle cx="200" cy="200" r="3.4" fill="#B8C6D4" />
     </svg>
   );
 };
 
 /**
- * Floating sculptural vinyl centerpiece with selective optical depth-of-field:
- * tack-sharp upper & center grooves melting into creamy optical bokeh along
- * the lower arc behind the frosted glass cards.
+ * Floating sculptural vinyl centerpiece lit for dark mineral obsidian:
+ * restrained misty studio backlight, cool-silver top-left rim sheen, tack-sharp
+ * upper & central grooves, and creamy optical depth-of-field blur along bottom edge.
  */
 const SculpturalVinylHero: React.FC<SculpturalVinylHeroProps> = ({
   className = '',
@@ -179,19 +179,19 @@ const SculpturalVinylHero: React.FC<SculpturalVinylHeroProps> = ({
     className={`hero-vinyl-float relative select-none pointer-events-none ${className}`}
     aria-hidden="true"
   >
-    {/* Soft ambient atmospheric diffusion halo behind the disc */}
+    {/* Restrained misty studio backlight directly behind the vinyl for clean tonal separation */}
     <div
-      className="absolute -inset-[12%] rounded-full opacity-55"
+      className="absolute -inset-[18%] rounded-full opacity-90"
       style={{
         background:
-          'radial-gradient(circle at 50% 44%, rgba(255,255,255,0.62) 0%, rgba(164,191,212,0.2) 52%, transparent 74%)',
-        filter: 'blur(26px)',
+          'radial-gradient(circle at 50% 46%, rgba(190, 208, 226, 0.22) 0%, rgba(126, 148, 170, 0.09) 46%, transparent 72%)',
+        filter: 'blur(34px)',
       }}
     />
 
     {bokeh ? (
       <>
-        {/* Layer A: Creamy optical bokeh blur with generous bleed padding so blur never clips to a box */}
+        {/* Layer A: Creamy optical bokeh blur with generous bleed padding so blur never clips */}
         <div className="hero-vinyl-bokeh-mask absolute -inset-[22%] p-[18%]">
           <div className="w-full h-full" style={{ filter: 'blur(14px)', transform: 'scale(1.03)' }}>
             <div className="w-full h-full hero-vinyl-spin">
@@ -200,12 +200,12 @@ const SculpturalVinylHero: React.FC<SculpturalVinylHeroProps> = ({
           </div>
         </div>
 
-        {/* Layer B: Extra soft low-arc contact shadow */}
+        {/* Layer B: Subtle dark lower contact shadow */}
         <div
-          className="absolute inset-x-[10%] bottom-[-6%] h-[36%] rounded-full opacity-38"
+          className="absolute inset-x-[12%] bottom-[-8%] h-[34%] rounded-full opacity-60"
           style={{
             background:
-              'radial-gradient(ellipse at 50% 45%, rgba(20, 32, 46, 0.5) 0%, transparent 72%)',
+              'radial-gradient(ellipse at 50% 45%, rgba(4, 7, 11, 0.72) 0%, transparent 72%)',
             filter: 'blur(26px)',
           }}
         />
@@ -221,9 +221,9 @@ const SculpturalVinylHero: React.FC<SculpturalVinylHeroProps> = ({
       <>
         {/* Crisp studio shadow for compact sleeve vinyl */}
         <div
-          className="absolute inset-[6%] translate-y-[6%] rounded-full opacity-30"
+          className="absolute inset-[6%] translate-y-[6%] rounded-full opacity-55"
           style={{
-            background: 'radial-gradient(circle at 50% 50%, rgba(20, 32, 46, 0.65) 0%, transparent 72%)',
+            background: 'radial-gradient(circle at 50% 50%, rgba(4, 6, 10, 0.85) 0%, transparent 72%)',
             filter: 'blur(16px)',
           }}
         />

@@ -109,7 +109,7 @@ export const ReactionOverlay: React.FC<{ reactions: FloatingReaction[] }> = ({ r
   <div className="absolute inset-0 pointer-events-none overflow-hidden z-30" aria-hidden="true">
     {reactions.map((r) => (
       <div key={r.id} className="reaction-float absolute bottom-2" style={{ left: `${r.x}%` }}>
-        <span className="text-3xl md:text-4xl drop-shadow-[0_10px_18px_rgba(22,34,46,0.2)]">
+        <span className="text-3xl md:text-4xl drop-shadow-[0_10px_20px_rgba(4,7,11,0.55)]">
           {r.emoji}
         </span>
       </div>
@@ -165,8 +165,8 @@ export const ReactionButton: React.FC<{
         onClick={() => setIsOpen(!isOpen)}
         className={`glass-pill tactile-icon w-8 h-8 rounded-full flex items-center justify-center cursor-pointer ${
           isOpen
-            ? 'bg-white/90 text-[#16222E] border-white'
-            : 'text-[#4A5E70] hover:text-[#16222E]'
+            ? 'bg-[#F2F5F8] text-[#0C1015] border-[#F2F5F8]'
+            : 'text-[#F5F7FA]/65 hover:text-[#F5F7FA]'
         }`}
         title="Send live song reaction"
         aria-label="Send live song reaction"
@@ -197,7 +197,7 @@ export const ReactionButton: React.FC<{
                   <button
                     type="button"
                     onClick={handleReset}
-                    className="text-[10.5px] font-medium text-[#526577] hover:text-[#16222E] flex items-center gap-1 cursor-pointer"
+                    className="text-[10.5px] font-medium text-[#F5F7FA]/55 hover:text-[#F5F7FA] flex items-center gap-1 cursor-pointer"
                     title="Reset to default emojis"
                   >
                     <RotateCcw className="w-3 h-3" />
@@ -231,8 +231,8 @@ export const ReactionButton: React.FC<{
                 }}
                 className={`group w-9 h-9 flex items-center justify-center rounded-full cursor-pointer transition-all ${
                   isEditing && activeSlot === idx
-                    ? 'bg-[#16222E]/[0.1] ring-1 ring-[#16222E]/35 scale-105'
-                    : 'hover:bg-[#16222E]/[0.07]'
+                    ? 'bg-white/[0.14] ring-1 ring-white/35 scale-105'
+                    : 'hover:bg-white/[0.09]'
                 }`}
                 title={isEditing ? `Edit slot ${idx + 1}` : `React with ${emoji}`}
                 aria-label={isEditing ? `Edit reaction slot ${idx + 1}` : `React with ${emoji}`}
@@ -243,7 +243,7 @@ export const ReactionButton: React.FC<{
               </button>
             ))}
 
-            <div className="w-px h-5 bg-[#16222E]/[0.1] mx-0.5" aria-hidden="true" />
+            <div className="w-px h-5 bg-white/[0.1] mx-0.5" aria-hidden="true" />
 
             {/* Open Full Emoji Picker */}
             <button
@@ -251,8 +251,8 @@ export const ReactionButton: React.FC<{
               onClick={() => setDrawerMode((m) => (m === 'send' ? 'none' : 'send'))}
               className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
                 isPickingAny
-                  ? 'bg-[#16222E] text-white'
-                  : 'text-[#526577] hover:text-[#16222E] hover:bg-[#16222E]/[0.07]'
+                  ? 'bg-[#F2F5F8] text-[#0C1015]'
+                  : 'text-[#F5F7FA]/58 hover:text-[#F5F7FA] hover:bg-white/[0.09]'
               }`}
               title="All emojis"
               aria-label="Browse all floating reaction emojis"
@@ -266,8 +266,8 @@ export const ReactionButton: React.FC<{
               onClick={() => setDrawerMode((m) => (m === 'edit' ? 'none' : 'edit'))}
               className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer transition-colors ${
                 isEditing
-                  ? 'bg-[#16222E] text-white'
-                  : 'text-[#526577] hover:text-[#16222E] hover:bg-[#16222E]/[0.07]'
+                  ? 'bg-[#F2F5F8] text-[#0C1015]'
+                  : 'text-[#F5F7FA]/58 hover:text-[#F5F7FA] hover:bg-white/[0.09]'
               }`}
               title={isEditing ? 'Done customizing' : 'Customize quick emojis'}
               aria-label={isEditing ? 'Done customizing reactions' : 'Customize quick reaction emojis'}

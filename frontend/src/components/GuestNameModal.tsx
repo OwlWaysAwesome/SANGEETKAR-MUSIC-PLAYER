@@ -47,7 +47,7 @@ const GuestNameModal: React.FC<GuestNameModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-[#142230]/[0.18] backdrop-blur-[12px]"
+      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-[#07090C]/64 backdrop-blur-[14px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="guest-modal-title"
@@ -59,19 +59,20 @@ const GuestNameModal: React.FC<GuestNameModalProps> = ({
         className="modal-enter relative w-full max-w-[420px] rounded-[28px] p-6 sm:p-7"
         style={{
           background:
-            'linear-gradient(166deg, rgba(255, 255, 255, 0.84) 0%, rgba(246, 250, 253, 0.76) 100%)',
-          backdropFilter: 'blur(32px) saturate(140%)',
-          WebkitBackdropFilter: 'blur(32px) saturate(140%)',
-          border: '1px solid rgba(255, 255, 255, 0.86)',
+            'linear-gradient(166deg, rgba(24, 30, 38, 0.84) 0%, rgba(18, 23, 30, 0.78) 100%)',
+          backdropFilter: 'blur(32px) saturate(130%)',
+          WebkitBackdropFilter: 'blur(32px) saturate(130%)',
+          border: '1px solid rgba(255, 255, 255, 0.12)',
+          borderTopColor: 'rgba(255, 255, 255, 0.18)',
           boxShadow:
-            'inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 24px 60px rgba(22, 34, 46, 0.14)',
+            'inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 28px 68px rgba(3, 5, 8, 0.68)',
         }}
       >
         {allowClose && onClose && (
           <button
             type="button"
             onClick={onClose}
-            className="tactile-icon absolute top-4 right-4 w-8 h-8 rounded-full bg-white/55 hover:bg-white/85 border border-white/75 flex items-center justify-center text-[#526577] hover:text-[#16222E] cursor-pointer shadow-[0_4px_12px_rgba(22,34,46,0.06)]"
+            className="tactile-icon absolute top-4 right-4 w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] flex items-center justify-center text-[#F5F7FA]/60 hover:text-[#F5F7FA] cursor-pointer"
             aria-label="Close modal"
           >
             <X className="w-4 h-4" strokeWidth={1.9} />
@@ -80,10 +81,10 @@ const GuestNameModal: React.FC<GuestNameModalProps> = ({
 
         <div className="flex items-center gap-4 mb-6">
           <div
-            className="w-13 h-13 rounded-full flex items-center justify-center text-sm font-semibold text-white shrink-0 ring-2 ring-white/85 transition-all duration-300"
+            className="w-13 h-13 rounded-full flex items-center justify-center text-sm font-semibold text-white shrink-0 ring-2 ring-white/18 transition-all duration-300"
             style={{
-              background: `linear-gradient(135deg, color-mix(in srgb, ${color} 82%, #ffffff) 0%, ${color} 60%, color-mix(in srgb, ${color} 78%, #16222E) 100%)`,
-              boxShadow: `0 10px 24px -6px color-mix(in srgb, ${color} 45%, transparent), inset 0 1px 1px rgba(255,255,255,0.45)`,
+              background: `linear-gradient(135deg, color-mix(in srgb, ${color} 82%, #ffffff) 0%, ${color} 60%, color-mix(in srgb, ${color} 72%, #0B0E12) 100%)`,
+              boxShadow: `0 10px 26px -6px color-mix(in srgb, ${color} 45%, transparent), inset 0 1px 1px rgba(255,255,255,0.38)`,
             }}
           >
             {initials}
@@ -91,11 +92,11 @@ const GuestNameModal: React.FC<GuestNameModalProps> = ({
           <div className="min-w-0 pr-6">
             <h2
               id="guest-modal-title"
-              className="text-[18px] font-semibold tracking-[-0.02em] text-[#16222E] leading-snug"
+              className="text-[18px] font-semibold tracking-[-0.02em] text-[#F5F7FA] leading-snug"
             >
               {title}
             </h2>
-            <p className="text-[12.5px] text-[#526577] mt-1 leading-relaxed">{subtitle}</p>
+            <p className="text-[12.5px] text-[#F5F7FA]/55 mt-1 leading-relaxed">{subtitle}</p>
           </div>
         </div>
 
@@ -112,12 +113,12 @@ const GuestNameModal: React.FC<GuestNameModalProps> = ({
               maxLength={28}
               autoFocus
               placeholder="e.g. Aarav, Maya, LateNight"
-              className="glass-input w-full rounded-2xl px-4 py-3 text-[14px] font-medium text-[#16222E] placeholder:text-[#788B9D] focus:outline-none focus-visible:outline-none"
+              className="glass-input w-full rounded-2xl px-4 py-3 text-[14px] font-medium text-[#F5F7FA] placeholder:text-[#F5F7FA]/35 focus:outline-none focus-visible:outline-none"
             />
           </div>
 
           <div className="flex items-center justify-between gap-2 px-0.5">
-            <span className="text-[12.5px] font-medium text-[#526577]">Avatar tint</span>
+            <span className="text-[12.5px] font-medium text-[#F5F7FA]/56">Avatar tint</span>
             <div className="flex items-center gap-2">
               {AVATAR_PALETTE.map((swatch) => {
                 const selected = color === swatch;
@@ -130,8 +131,8 @@ const GuestNameModal: React.FC<GuestNameModalProps> = ({
                     aria-pressed={selected}
                     className={`w-5 h-5 rounded-full transition-all duration-200 cursor-pointer ${
                       selected
-                        ? 'scale-115 ring-2 ring-[#16222E] ring-offset-2 ring-offset-white/90 shadow-sm'
-                        : 'opacity-78 hover:opacity-100 hover:scale-105'
+                        ? 'scale-115 ring-2 ring-[#F2F5F8] ring-offset-2 ring-offset-[#151B22] shadow-sm'
+                        : 'opacity-72 hover:opacity-100 hover:scale-105'
                     }`}
                     style={{ backgroundColor: swatch }}
                   />

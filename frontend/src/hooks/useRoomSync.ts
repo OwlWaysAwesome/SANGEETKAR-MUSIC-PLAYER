@@ -344,8 +344,8 @@ export function useRoomSync({
         }
 
         setIsBuffering(false);
-        setAudioError('Track cannot be embedded — skipping');
-        onToastRef.current('Track restricted by YouTube — skipping to next', 'warning', 3200);
+        setAudioError('Track cannot be embedded, skipping');
+        onToastRef.current('Track restricted by YouTube, skipping to next', 'warning', 3200);
 
         if (isHostRef.current) {
           const pb = playbackRef.current;
@@ -684,7 +684,7 @@ export function useRoomSync({
       keepaliveRef.current?.release();
       setIsBuffering(false);
       setAudioError('Could not load audio stream');
-      onToastRef.current('Audio failed to load — skipping to next track', 'error', 3500);
+      onToastRef.current('Audio failed to load, skipping to next track', 'error', 3500);
 
       if (isHostRef.current) {
         const pb = playbackRef.current;

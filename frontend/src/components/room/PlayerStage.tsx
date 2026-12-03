@@ -582,20 +582,20 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
           ================================================================ */}
       {showLyrics && (currentTrack || videoId) ? (
         <div className="w-full max-w-2xl flex-1 min-h-0 my-1 flex flex-col frosted-anchor rounded-[26px] overflow-hidden">
-          <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-[#16222E]/[0.08] shrink-0">
+          <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-white/[0.08] shrink-0">
             <div className="flex items-center gap-3 min-w-0">
               {thumbnailUrl && (
                 <img
                   src={thumbnailUrl}
                   alt={currentTrack?.title || 'Album art'}
-                  className="w-10 h-10 rounded-xl object-cover ring-1 ring-[#16222E]/[0.08] shrink-0"
+                  className="w-10 h-10 rounded-xl object-cover ring-1 ring-white/[0.12] shrink-0"
                 />
               )}
               <div className="min-w-0">
-                <h2 className="text-sm font-semibold text-[#16222E] truncate">
+                <h2 className="text-sm font-semibold text-[#F5F7FA] truncate">
                   {currentTrack?.title}
                 </h2>
-                <p className="text-xs text-[#526577] truncate">
+                <p className="text-xs text-[#F5F7FA]/55 truncate">
                   {currentTrack?.author}
                 </p>
               </div>
@@ -604,7 +604,7 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
             <button
               type="button"
               onClick={onToggleLyrics}
-              className="glass-pill px-3 py-1.5 rounded-full text-xs font-medium text-[#16222E] flex items-center gap-1.5 shrink-0 cursor-pointer"
+              className="glass-pill px-3 py-1.5 rounded-full text-xs font-medium text-[#F5F7FA] flex items-center gap-1.5 shrink-0 cursor-pointer"
             >
               <Minimize2 className="w-3.5 h-3.5" />
               <span>3D Deck</span>
@@ -628,7 +628,6 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
               TOP STAGE MICRO-BAR: Host-Only Requests Switcher + Lenses
               ================================================================ */}
           <div className="w-full flex flex-wrap items-center justify-center gap-2 shrink-0 z-20 pt-0.5">
-            {/* Timeline | Requests 3D Deck Mode Switcher (Host-Only mode only!) */}
             {!allowGuestControl && (
               <div className="glass-pill p-0.5 rounded-full flex items-center gap-0.5">
                 <button
@@ -639,8 +638,8 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                   }}
                   className={`px-3 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
                     deckMode === 'timeline'
-                      ? 'bg-white/90 text-[#16222E] shadow-xs'
-                      : 'text-[#526577] hover:text-[#16222E]'
+                      ? 'bg-[#F2F5F8] text-[#0C1015] shadow-xs'
+                      : 'text-[#F5F7FA]/60 hover:text-[#F5F7FA]'
                   }`}
                 >
                   Timeline
@@ -654,13 +653,19 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                   }}
                   className={`px-3 py-1 rounded-full text-[11px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
                     deckMode === 'requests'
-                      ? 'bg-white/90 text-[#16222E] shadow-xs'
-                      : 'text-[#526577] hover:text-[#16222E]'
+                      ? 'bg-[#F2F5F8] text-[#0C1015] shadow-xs'
+                      : 'text-[#F5F7FA]/60 hover:text-[#F5F7FA]'
                   }`}
                 >
                   <span>Requests</span>
                   {suggestions.length > 0 && (
-                    <span className="font-mono-num text-[10px] font-semibold px-1.5 rounded-full bg-[#16222E] text-white">
+                    <span
+                      className={`font-mono-num text-[10px] font-semibold px-1.5 rounded-full ${
+                        deckMode === 'requests'
+                          ? 'bg-[#0C1015] text-[#F2F5F8]'
+                          : 'bg-[#F2F5F8] text-[#0C1015]'
+                      }`}
+                    >
                       {suggestions.length}
                     </span>
                   )}
@@ -668,7 +673,6 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
               </div>
             )}
 
-            {/* Stage Lens Controls (only when centered on live playing track) */}
             {deckMode === 'timeline' && (currentTrack || videoId) && !isBrowsingOtherTrack && (
               <div className="flex items-center gap-1.5">
                 <button
@@ -678,10 +682,10 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                     triggerHaptic(8);
                   }}
                   aria-pressed={cardFlipped}
-                  className={`glass-pill h-7 px-2.5 rounded-full text-[11px] font-medium flex items-center gap-1.5 cursor-pointer ${
+                  className={`h-7 px-2.5 rounded-full text-[11px] font-medium flex items-center gap-1.5 cursor-pointer transition-colors ${
                     cardFlipped
-                      ? 'bg-white/90 text-[#16222E] border-white'
-                      : 'text-[#4A5E70] hover:text-[#16222E]'
+                      ? 'bg-[#F2F5F8] text-[#0C1015]'
+                      : 'glass-pill text-[#F5F7FA]/75 hover:text-[#F5F7FA]'
                   }`}
                   title={cardFlipped ? 'Flip card back to cover' : 'Flip center card for live lyrics'}
                 >
@@ -697,10 +701,10 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                     triggerHaptic(8);
                   }}
                   aria-pressed={vinylMode}
-                  className={`glass-pill h-7 px-2.5 rounded-full text-[11px] font-medium flex items-center gap-1.5 cursor-pointer ${
+                  className={`h-7 px-2.5 rounded-full text-[11px] font-medium flex items-center gap-1.5 cursor-pointer transition-colors ${
                     vinylMode
-                      ? 'bg-white/90 text-[#16222E] border-white'
-                      : 'text-[#4A5E70] hover:text-[#16222E]'
+                      ? 'bg-[#F2F5F8] text-[#0C1015]'
+                      : 'glass-pill text-[#F5F7FA]/75 hover:text-[#F5F7FA]'
                   }`}
                   title={vinylMode ? 'Hide vinyl record' : 'Toggle spinning vinyl record'}
                 >
@@ -710,7 +714,6 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
               </div>
             )}
 
-            {/* Quick Snap-Back Pill when browsing away from Now Playing */}
             {deckMode === 'timeline' && isBrowsingOtherTrack && (
               <button
                 type="button"
@@ -718,19 +721,18 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                   setBrowseOffset(0);
                   triggerHaptic(8);
                 }}
-                className="frosted-anchor h-7 px-3 rounded-full text-[11px] font-medium text-[#16222E] flex items-center gap-1.5 cursor-pointer"
+                className="frosted-anchor h-7 px-3 rounded-full text-[11px] font-medium text-[#F5F7FA] flex items-center gap-1.5 cursor-pointer"
               >
-                <CornerDownLeft className="w-3 h-3 text-[#526577]" />
+                <CornerDownLeft className="w-3 h-3 text-[#F5F7FA]/60" />
                 <span>Now Playing</span>
               </button>
             )}
           </div>
 
           {/* ================================================================
-              CENTER 3D SPATIAL FROSTED VINYL SLEEVE STAGE
+              CENTER 3D SPATIAL DARK FROSTED VINYL SLEEVE STAGE
               ================================================================ */}
           <div className="flex-1 min-h-0 w-full flex items-center justify-center relative py-2">
-            {/* Soft GPU-composited Breathing Ambient Halo */}
             {(timeline.length > 0 || (deckMode === 'requests' && suggestions.length > 0)) && (
               <div
                 aria-hidden="true"
@@ -740,34 +742,38 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
               />
             )}
 
-            {/* EMPTY TIMELINE STATE: Sculptural Matte Vinyl Disc + Airy Frosted Sleeve */}
+            {/* EMPTY TIMELINE STATE: Sculptural Dark Vinyl Disc + Dark Satin Frosted Sleeve */}
             {deckMode === 'timeline' && timeline.length === 0 ? (
               <div className="flex flex-col items-center text-center max-w-md px-4 z-10">
                 <div className="relative flex items-center justify-center mb-6">
-                  {/* Soft ambient vinyl shadow behind the sleeve */}
+                  {/* Soft restrained misty studio backlight behind the sleeve */}
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute w-48 h-48 rounded-full bg-white/45 blur-2xl"
+                    className="pointer-events-none absolute w-56 h-56 rounded-full opacity-75"
+                    style={{
+                      background:
+                        'radial-gradient(circle at 50% 45%, rgba(176, 196, 216, 0.16) 0%, transparent 70%)',
+                      filter: 'blur(28px)',
+                    }}
                   />
 
-                  {/* Sculptural matte vinyl peeking gracefully from behind the frosted sleeve */}
                   <div className="relative flex items-center">
                     <div className="spatial-monolith relative z-10 w-44 sm:w-52 rounded-[26px] p-3.5 flex flex-col gap-3">
-                      <div className="relative w-full aspect-square rounded-[18px] overflow-hidden bg-gradient-to-br from-[#e7f0f6] via-[#d7e5ef] to-[#c4d8e6] border border-white/80 flex items-center justify-center p-4">
+                      <div className="relative w-full aspect-square rounded-[18px] overflow-hidden bg-gradient-to-br from-[#1C232D] via-[#141A22] to-[#0E1319] border border-white/[0.08] flex items-center justify-center p-4">
                         <SculpturalVinylHero bokeh={false} className="w-full h-full" />
                       </div>
-                      <div className="flex items-center justify-center gap-1.5 text-[11px] font-medium text-[#526577] pb-0.5">
-                        <BrandMark className="w-3.5 h-3.5 text-[#16222E]" />
+                      <div className="flex items-center justify-center gap-1.5 text-[11px] font-medium text-[#F5F7FA]/60 pb-0.5">
+                        <BrandMark className="w-3.5 h-3.5 text-[#F5F7FA]" />
                         <span>Sangeetkar</span>
                       </div>
                     </div>
                   </div>
                 </div>
 
-                <h1 className="text-2xl sm:text-[32px] font-semibold tracking-[-0.03em] text-[#16222E] text-balance">
+                <h1 className="text-2xl sm:text-[32px] font-semibold tracking-[-0.03em] text-[#F5F7FA] text-balance">
                   The room is quiet
                 </h1>
-                <p className="text-[13px] sm:text-sm text-[#526577] mt-2 max-w-[330px] leading-relaxed">
+                <p className="text-[13px] sm:text-sm text-[#F5F7FA]/56 mt-2 max-w-[330px] leading-relaxed">
                   {canControl
                     ? 'Search any song or paste a Spotify, YouTube, or Apple Music link to start listening.'
                     : 'Suggest a song or paste a playlist link. Room votes or the host will start playback.'}
@@ -777,7 +783,7 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                   <button
                     type="button"
                     onClick={onOpenSearch}
-                    className="glass-cta px-5 py-2.5 rounded-full text-sm font-medium flex items-center gap-2 cursor-pointer"
+                    className="glass-cta px-5 py-2.5 rounded-full text-sm font-semibold flex items-center gap-2 cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
                     <span>{canControl ? 'Add first track' : 'Suggest a track'}</span>
@@ -785,9 +791,9 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                   <button
                     type="button"
                     onClick={onCopyInvite}
-                    className="frosted-anchor px-4 py-2.5 rounded-full text-sm font-medium text-[#16222E] flex items-center gap-2 cursor-pointer transition-transform duration-200 hover:-translate-y-[1px]"
+                    className="glass-pill px-4 py-2.5 rounded-full text-sm font-medium text-[#F5F7FA]/90 flex items-center gap-2 cursor-pointer"
                   >
-                    <Link2 className="w-4 h-4 text-[#526577]" />
+                    <Link2 className="w-4 h-4 text-[#F5F7FA]/55" />
                     <span>Copy invite</span>
                   </button>
                 </div>
@@ -796,17 +802,17 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
               /* EMPTY REQUESTS 3D CARD STATE */
               <div className="flex flex-col items-center text-center max-w-sm px-4 z-10">
                 <div className="spatial-monolith w-56 sm:w-64 rounded-[26px] p-5 flex flex-col items-center gap-3">
-                  <div className="w-12 h-12 rounded-2xl bg-[#16222E]/[0.06] border border-[#16222E]/[0.08] flex items-center justify-center text-[#4A5E70]">
+                  <div className="w-12 h-12 rounded-2xl bg-white/[0.06] border border-white/[0.09] flex items-center justify-center text-[#F5F7FA]/65">
                     <Send className="w-5 h-5" strokeWidth={1.6} />
                   </div>
-                  <h2 className="text-base font-semibold text-[#16222E]">No requests yet</h2>
-                  <p className="text-xs text-[#526577] leading-relaxed">
+                  <h2 className="text-base font-semibold text-[#F5F7FA]">No requests yet</h2>
+                  <p className="text-xs text-[#F5F7FA]/55 leading-relaxed">
                     Anyone can search songs or paste a playlist link. {voteThreshold} votes auto-queue, or the host approves instantly.
                   </p>
                   <button
                     type="button"
                     onClick={onOpenSearch}
-                    className="glass-cta mt-1 px-4 py-2 rounded-full text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+                    className="glass-cta mt-1 px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                   >
                     <Send className="w-3.5 h-3.5" />
                     <span>Suggest song or playlist</span>
@@ -814,7 +820,7 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                 </div>
               </div>
             ) : (
-              /* ACTIVE 3D SPATIAL COVER-FLOW CAROUSEL (Browse freely; tap centered cover again to play!) */
+              /* ACTIVE 3D SPATIAL COVER-FLOW CAROUSEL */
               <div
                 onPointerDown={handleDeckPointerDown}
                 onPointerMove={handleDeckPointerMove}
@@ -823,13 +829,12 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                 onWheel={handleDeckWheel}
                 className="spatial-stage relative w-full h-full flex items-center justify-center touch-pan-y cursor-grab active:cursor-grabbing"
               >
-                {/* Left / Right Subtle Browse Arrows */}
                 {canStepPrev && (
                   <button
                     type="button"
                     data-no-drag="true"
                     onClick={() => browseStep(-1)}
-                    className="hidden sm:flex glass-pill w-9 h-9 rounded-full items-center justify-center text-[#4A5E70] hover:text-[#16222E] absolute left-2 lg:left-4 z-40 cursor-pointer"
+                    className="hidden sm:flex glass-pill w-9 h-9 rounded-full items-center justify-center text-[#F5F7FA]/70 hover:text-[#F5F7FA] absolute left-2 lg:left-4 z-40 cursor-pointer"
                     aria-label={deckMode === 'requests' ? 'Previous request' : 'Browse previous'}
                     title={deckMode === 'requests' ? 'Previous request' : 'Browse history'}
                   >
@@ -842,7 +847,7 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                     type="button"
                     data-no-drag="true"
                     onClick={() => browseStep(1)}
-                    className="hidden sm:flex glass-pill w-9 h-9 rounded-full items-center justify-center text-[#4A5E70] hover:text-[#16222E] absolute right-2 lg:right-4 z-40 cursor-pointer"
+                    className="hidden sm:flex glass-pill w-9 h-9 rounded-full items-center justify-center text-[#F5F7FA]/70 hover:text-[#F5F7FA] absolute right-2 lg:right-4 z-40 cursor-pointer"
                     aria-label={deckMode === 'requests' ? 'Next request' : 'Browse next'}
                     title={deckMode === 'requests' ? 'Next request' : 'Browse up next'}
                   >
@@ -850,7 +855,6 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                   </button>
                 )}
 
-                {/* Tightly proportioned frosted vinyl sleeve stage */}
                 <div
                   ref={deckPlaneRef}
                   className="spatial-deck-plane relative w-[min(62vw,236px)] sm:w-[248px] lg:w-[264px] h-[min(43dvh,316px)] sm:h-[336px] lg:h-[354px]"
@@ -911,7 +915,7 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                                   !isPlaying ? 'vinyl-record-paused' : ''
                                 }`}
                               >
-                                <div className="w-[34%] h-[34%] rounded-full overflow-hidden ring-2 ring-[#16222E]/70 flex items-center justify-center relative bg-[#e6eff5]">
+                                <div className="w-[34%] h-[34%] rounded-full overflow-hidden ring-2 ring-[#0B0E12] flex items-center justify-center relative bg-[#1B222C]">
                                   {cardThumb && (
                                     <img
                                       src={cardThumb}
@@ -920,19 +924,19 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                                       draggable={false}
                                     />
                                   )}
-                                  <span className="absolute w-2.5 h-2.5 rounded-full bg-[#e8f0f6] ring-1 ring-[#16222E]/40" />
+                                  <span className="absolute w-2.5 h-2.5 rounded-full bg-[#0B0E12] ring-1 ring-white/25" />
                                 </div>
                               </div>
                             </div>
                           )}
 
-                          {/* 3D Flip Wrapper (flips to live synced lyrics when centered live card is flipped) */}
+                          {/* 3D Flip Wrapper */}
                           <div
                             className={`flip-inner rounded-[24px] sm:rounded-[26px] ${
                               showBackFace ? 'is-flipped' : ''
                             }`}
                           >
-                            {/* FRONT FACE: Frosted Vinyl Sleeve Card */}
+                            {/* FRONT FACE: Dark Frosted Vinyl Sleeve Card */}
                             <div
                               className={`flip-face ${
                                 isCenter ? 'spatial-monolith' : 'spatial-monolith-wing'
@@ -945,7 +949,7 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                                   e.stopPropagation();
                                   handleCenterCardTap(entry);
                                 }}
-                                className={`relative w-full aspect-square rounded-[16px] sm:rounded-[18px] overflow-hidden bg-[#dce8f0] ring-1 ring-[#16222E]/[0.08] shrink-0 ${
+                                className={`relative w-full aspect-square rounded-[16px] sm:rounded-[18px] overflow-hidden bg-[#12171F] ring-1 ring-white/[0.1] shrink-0 ${
                                   isCenter ? 'cursor-pointer group' : ''
                                 }`}
                               >
@@ -971,7 +975,7 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                                   />
                                 ) : (
                                   <div className="w-full h-full flex items-center justify-center">
-                                    <Disc3 className="w-12 h-12 text-[#6B7F92]" />
+                                    <Disc3 className="w-12 h-12 text-[#F5F7FA]/25" />
                                   </div>
                                 )}
 
@@ -980,26 +984,26 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                                   {isLiveTrack && (
                                     <span
                                       className={`w-1.5 h-1.5 rounded-full ${
-                                        isPlaying ? 'bg-emerald-500' : 'bg-[#6B7F92]'
+                                        isPlaying ? 'bg-emerald-400' : 'bg-[#F5F7FA]/45'
                                       }`}
                                     />
                                   )}
-                                  <span className="font-mono-num text-[9.5px] font-semibold uppercase tracking-[0.1em] text-[#16222E]">
+                                  <span className="font-mono-num text-[9.5px] font-semibold uppercase tracking-[0.1em] text-[#F5F7FA]">
                                     {badgeText}
                                   </span>
                                 </div>
 
                                 {/* Tap-Again-to-Play Overlay */}
                                 {isCenter && !isLiveTrack && (
-                                  <div className="absolute inset-0 bg-[#16222E]/35 backdrop-blur-[2px] flex flex-col items-center justify-center gap-2 transition-opacity">
+                                  <div className="absolute inset-0 bg-[#0B0E12]/48 backdrop-blur-[2px] flex flex-col items-center justify-center gap-2 transition-opacity">
                                     <div className="w-12 h-12 rounded-full glass-play-ring flex items-center justify-center group-hover:scale-105 transition-transform">
                                       {canControl ? (
-                                        <Play className="w-5 h-5 text-white fill-current ml-0.5" />
+                                        <Play className="w-5 h-5 text-[#0C1015] fill-current ml-0.5" />
                                       ) : (
-                                        <Send className="w-4 h-4 text-white" />
+                                        <Send className="w-4 h-4 text-[#0C1015]" />
                                       )}
                                     </div>
-                                    <span className="glass-popover px-2.5 py-0.5 rounded-full text-[10.5px] font-medium text-[#16222E]">
+                                    <span className="glass-popover px-2.5 py-0.5 rounded-full text-[10.5px] font-medium text-[#F5F7FA]">
                                       {canControl ? 'Tap to play' : 'Tap to suggest'}
                                     </span>
                                   </div>
@@ -1008,8 +1012,8 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                                 {/* Live Track Buffering Pill */}
                                 {isCenter && isLiveTrack && isBuffering && !showAutoplayOverlay && (
                                   <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 glass-popover px-3 py-1 rounded-full flex items-center gap-1.5 z-20">
-                                    <Loader2 className="w-3 h-3 text-[#16222E] animate-spin" />
-                                    <span className="text-[10px] font-medium text-[#16222E] whitespace-nowrap">
+                                    <Loader2 className="w-3 h-3 text-[#F5F7FA] animate-spin" />
+                                    <span className="text-[10px] font-medium text-[#F5F7FA] whitespace-nowrap">
                                       Syncing…
                                     </span>
                                   </div>
@@ -1022,9 +1026,9 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                                   !isBuffering &&
                                   !showAutoplayOverlay &&
                                   videoId && (
-                                    <div className="absolute inset-0 bg-[#16222E]/20 flex items-center justify-center z-10">
+                                    <div className="absolute inset-0 bg-[#0B0E12]/32 flex items-center justify-center z-10">
                                       <div className="w-12 h-12 rounded-full glass-play-ring flex items-center justify-center">
-                                        <Play className="w-5 h-5 text-white fill-current ml-0.5" />
+                                        <Play className="w-5 h-5 text-[#0C1015] fill-current ml-0.5" />
                                       </div>
                                     </div>
                                   )}
@@ -1038,14 +1042,14 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                                       e.stopPropagation();
                                       onUnlockAudio();
                                     }}
-                                    className="absolute inset-0 z-30 bg-white/85 backdrop-blur-xl flex flex-col items-center justify-center gap-2 px-4 text-center cursor-pointer hover:bg-white/90 transition-colors"
+                                    className="absolute inset-0 z-30 bg-[#0B0E12]/80 backdrop-blur-xl flex flex-col items-center justify-center gap-2 px-4 text-center cursor-pointer hover:bg-[#0B0E12]/74 transition-colors"
                                   >
                                     <div className="w-11 h-11 rounded-full glass-cta flex items-center justify-center">
                                       <Volume2 className="w-5 h-5" />
                                     </div>
                                     <div>
-                                      <p className="text-xs font-semibold text-[#16222E]">Tap to Join Audio</p>
-                                      <p className="text-[10.5px] text-[#526577] mt-0.5">
+                                      <p className="text-xs font-semibold text-[#F5F7FA]">Tap to Join Audio</p>
+                                      <p className="text-[10.5px] text-[#F5F7FA]/60 mt-0.5">
                                         Syncs live with room
                                       </p>
                                     </div>
@@ -1056,18 +1060,18 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                               {/* Tight Title, Artist & Attribution Footer */}
                               <div className="mt-2.5 flex-1 min-h-0 flex flex-col justify-between">
                                 <div className="min-w-0">
-                                  <p className="text-[14px] sm:text-[15px] font-semibold tracking-[-0.02em] text-[#16222E] truncate leading-snug">
+                                  <p className="text-[14px] sm:text-[15px] font-semibold tracking-[-0.02em] text-[#F5F7FA] truncate leading-snug">
                                     {track.title}
                                   </p>
-                                  <p className="text-[11.5px] text-[#526577] truncate mt-0.5">
+                                  <p className="text-[11.5px] text-[#F5F7FA]/55 truncate mt-0.5">
                                     {track.author}
                                   </p>
                                 </div>
 
-                                <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#16222E]/[0.08]">
+                                <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.08]">
                                   <div className="flex items-center gap-1.5 min-w-0">
-                                    <BrandMark className="w-3.5 h-3.5 text-[#16222E] shrink-0" />
-                                    <span className="text-[10.5px] font-medium text-[#526577] truncate">
+                                    <BrandMark className="w-3.5 h-3.5 text-[#F5F7FA] shrink-0 opacity-85" />
+                                    <span className="text-[10.5px] font-medium text-[#F5F7FA]/55 truncate">
                                       {track.addedBy ? `via ${track.addedBy}` : 'Sangeetkar'}
                                     </span>
                                   </div>
@@ -1081,7 +1085,7 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                                         setCardFlipped(true);
                                         triggerHaptic(8);
                                       }}
-                                      className="text-[10.5px] font-medium text-[#4A5E70] hover:text-[#16222E] flex items-center gap-1 px-2 py-0.5 rounded-full hover:bg-[#16222E]/[0.06] transition-colors shrink-0 cursor-pointer"
+                                      className="text-[10.5px] font-medium text-[#F5F7FA]/60 hover:text-[#F5F7FA] flex items-center gap-1 px-2 py-0.5 rounded-full hover:bg-white/[0.08] transition-colors shrink-0 cursor-pointer"
                                       title="Flip card for live synced lyrics"
                                     >
                                       <Mic2 className="w-3 h-3" />
@@ -1089,7 +1093,7 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                                     </button>
                                   ) : (
                                     track.durationText && (
-                                      <span className="font-mono-num text-[10px] text-[#6B7F92] shrink-0">
+                                      <span className="font-mono-num text-[10px] text-[#F5F7FA]/40 shrink-0">
                                         {track.durationText}
                                       </span>
                                     )
@@ -1098,15 +1102,15 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                               </div>
                             </div>
 
-                            {/* BACK FACE: LIVE SYNCED LYRICS ON MILKY FROSTED GLASS */}
+                            {/* BACK FACE: LIVE SYNCED LYRICS ON DARK FROSTED GLASS */}
                             {isCenter && isLiveTrack && (
                               <div className="flip-face flip-face-back spatial-monolith flex flex-col overflow-hidden">
-                                <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-[#16222E]/[0.08] shrink-0">
+                                <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-white/[0.08] shrink-0">
                                   <div className="min-w-0">
-                                    <p className="text-xs font-semibold text-[#16222E] truncate">
+                                    <p className="text-xs font-semibold text-[#F5F7FA] truncate">
                                       {track.title}
                                     </p>
-                                    <p className="text-[10px] text-[#526577] truncate">
+                                    <p className="text-[10px] text-[#F5F7FA]/55 truncate">
                                       {track.author}
                                     </p>
                                   </div>
@@ -1118,7 +1122,7 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                                         setCardFlipped(false);
                                         onToggleLyrics();
                                       }}
-                                      className="tactile-icon w-7 h-7 rounded-full flex items-center justify-center text-[#4A5E70] hover:text-[#16222E] hover:bg-[#16222E]/[0.06] cursor-pointer"
+                                      className="tactile-icon w-7 h-7 rounded-full flex items-center justify-center text-[#F5F7FA]/65 hover:text-[#F5F7FA] hover:bg-white/[0.08] cursor-pointer"
                                       title="Expand Cinema Lyrics"
                                       aria-label="Expand full-stage lyrics"
                                     >
@@ -1131,7 +1135,7 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                                         setCardFlipped(false);
                                         triggerHaptic(8);
                                       }}
-                                      className="glass-pill px-2.5 py-1 rounded-full text-[10.5px] font-medium text-[#16222E] flex items-center gap-1 cursor-pointer"
+                                      className="glass-pill px-2.5 py-1 rounded-full text-[10.5px] font-medium text-[#F5F7FA] flex items-center gap-1 cursor-pointer"
                                       title="Flip back to cover"
                                     >
                                       <RotateCw className="w-3 h-3" />
@@ -1187,7 +1191,7 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                             Math.abs(slot) === 2 ? 'hidden sm:flex' : 'flex'
                           }`}
                         >
-                          <div className="relative w-full aspect-square rounded-[16px] sm:rounded-[18px] overflow-hidden bg-[#dce8f0] ring-1 ring-[#16222E]/[0.08] shrink-0">
+                          <div className="relative w-full aspect-square rounded-[16px] sm:rounded-[18px] overflow-hidden bg-[#12171F] ring-1 ring-white/[0.1] shrink-0">
                             {suggestion.thumbnail ? (
                               <img
                                 src={suggestion.thumbnail}
@@ -1197,12 +1201,12 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                               />
                             ) : (
                               <div className="w-full h-full flex items-center justify-center">
-                                <ListMusic className="w-12 h-12 text-[#6B7F92]" />
+                                <ListMusic className="w-12 h-12 text-[#F5F7FA]/25" />
                               </div>
                             )}
 
                             <div className="absolute top-2.5 inset-x-2.5 flex items-center justify-between gap-2">
-                              <span className="glass-popover px-2 py-0.5 rounded-full text-[9.5px] font-semibold text-[#16222E] flex items-center gap-1">
+                              <span className="glass-popover px-2 py-0.5 rounded-full text-[9.5px] font-semibold text-[#F5F7FA] flex items-center gap-1">
                                 {suggestion.kind === 'playlist' && (
                                   <ListMusic className="w-3 h-3" />
                                 )}
@@ -1224,8 +1228,8 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                                 aria-pressed={hasVoted}
                                 className={`tactile-icon px-2 py-0.5 rounded-full font-mono-num text-[10px] font-semibold flex items-center gap-0.5 cursor-pointer ${
                                   hasVoted
-                                    ? 'bg-[#16222E] text-white'
-                                    : 'glass-popover text-[#16222E]'
+                                    ? 'bg-[#F2F5F8] text-[#0C1015]'
+                                    : 'glass-popover text-[#F5F7FA]'
                                 }`}
                               >
                                 <ChevronUp className="w-3.5 h-3.5" />
@@ -1238,10 +1242,10 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
 
                           <div className="mt-2.5 flex-1 min-h-0 flex flex-col justify-between">
                             <div className="min-w-0">
-                              <p className="text-[14px] font-semibold text-[#16222E] truncate leading-snug">
+                              <p className="text-[14px] font-semibold text-[#F5F7FA] truncate leading-snug">
                                 {suggestion.title}
                               </p>
-                              <p className="text-[11px] text-[#526577] truncate mt-0.5">
+                              <p className="text-[11px] text-[#F5F7FA]/55 truncate mt-0.5">
                                 {suggestion.subtitle} · by {suggestion.suggestedBy.username}
                               </p>
                             </div>
@@ -1249,7 +1253,7 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                             {isCenter ? (
                               <div
                                 data-no-drag="true"
-                                className="flex items-center justify-between gap-1.5 pt-2 border-t border-[#16222E]/[0.08]"
+                                className="flex items-center justify-between gap-1.5 pt-2 border-t border-white/[0.08]"
                               >
                                 {canControl ? (
                                   <>
@@ -1259,7 +1263,7 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                                         onApproveSuggestion(suggestion.id, false);
                                         triggerHaptic(14);
                                       }}
-                                      className="flex-1 py-1.5 px-3 rounded-full text-[11px] font-semibold bg-emerald-600/12 hover:bg-emerald-600/20 text-emerald-800 border border-emerald-600/25 flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                                      className="flex-1 py-1.5 px-3 rounded-full text-[11px] font-semibold bg-emerald-400/18 hover:bg-emerald-400/26 text-emerald-200 border border-emerald-400/25 flex items-center justify-center gap-1 transition-colors cursor-pointer"
                                     >
                                       <Check className="w-3.5 h-3.5" />
                                       <span>Approve</span>
@@ -1271,7 +1275,7 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                                           onApproveSuggestion(suggestion.id, true);
                                           triggerHaptic(14);
                                         }}
-                                        className="glass-pill px-2.5 py-1.5 rounded-full text-[11px] font-medium text-[#16222E] cursor-pointer"
+                                        className="glass-pill px-2.5 py-1.5 rounded-full text-[11px] font-medium text-[#F5F7FA] cursor-pointer"
                                       >
                                         Next
                                       </button>
@@ -1279,7 +1283,7 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                                     <button
                                       type="button"
                                       onClick={() => onRejectSuggestion(suggestion.id)}
-                                      className="glass-pill w-7 h-7 rounded-full flex items-center justify-center text-[#526577] hover:text-rose-700 cursor-pointer"
+                                      className="glass-pill w-7 h-7 rounded-full flex items-center justify-center text-[#F5F7FA]/55 hover:text-rose-300 cursor-pointer"
                                       aria-label="Dismiss request"
                                     >
                                       <X className="w-3.5 h-3.5" />
@@ -1293,7 +1297,7 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                                         onVoteSuggestion(suggestion.id);
                                         triggerHaptic(12);
                                       }}
-                                      className="flex-1 glass-pill py-1.5 px-3 rounded-full text-[11px] font-medium text-[#16222E] flex items-center justify-center gap-1 cursor-pointer"
+                                      className="flex-1 glass-pill py-1.5 px-3 rounded-full text-[11px] font-medium text-[#F5F7FA] flex items-center justify-center gap-1 cursor-pointer"
                                     >
                                       <ChevronUp className="w-3.5 h-3.5" />
                                       <span>{hasVoted ? 'Voted' : 'Vote to Queue'}</span>
@@ -1302,7 +1306,7 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                                       <button
                                         type="button"
                                         onClick={() => onRejectSuggestion(suggestion.id)}
-                                        className="glass-pill px-2.5 py-1.5 rounded-full text-[11px] text-[#526577] hover:text-rose-700 cursor-pointer"
+                                        className="glass-pill px-2.5 py-1.5 rounded-full text-[11px] text-[#F5F7FA]/60 hover:text-rose-300 cursor-pointer"
                                       >
                                         Withdraw
                                       </button>
@@ -1311,7 +1315,7 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                                 )}
                               </div>
                             ) : (
-                              <p className="text-[10px] text-[#6B7F92] pt-1.5 border-t border-[#16222E]/[0.07] truncate">
+                              <p className="text-[10px] text-[#F5F7FA]/45 pt-1.5 border-t border-white/[0.07] truncate">
                                 Tap to inspect
                               </p>
                             )}
@@ -1341,18 +1345,18 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                       <span
                         key={`${u.id}-${rippleKey}`}
                         aria-hidden="true"
-                        className="presence-ripple pointer-events-none absolute inset-0 rounded-full ring-1 ring-[#16222E]/25"
+                        className="presence-ripple pointer-events-none absolute inset-0 rounded-full ring-1 ring-white/35"
                       />
                     )}
                     {u.avatar ? (
                       <img
                         src={u.avatar}
                         alt={u.username}
-                        className="w-5 h-5 rounded-full object-cover ring-2 ring-white/95"
+                        className="w-5 h-5 rounded-full object-cover ring-2 ring-[#12171E]"
                       />
                     ) : (
                       <span
-                        className="w-5 h-5 rounded-full flex items-center justify-center text-[8.5px] font-semibold text-white ring-2 ring-white/95"
+                        className="w-5 h-5 rounded-full flex items-center justify-center text-[8.5px] font-semibold text-white ring-2 ring-[#12171E]"
                         style={{ backgroundColor: u.avatarColor || '#5D7B93' }}
                       >
                         {(u.username || 'L').slice(0, 1).toUpperCase()}
@@ -1361,13 +1365,13 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                   </div>
                 ))}
                 {extraListeners > 0 && (
-                  <span className="w-5 h-5 rounded-full bg-[#16222E]/12 text-[8.5px] font-mono-num font-semibold text-[#16222E] flex items-center justify-center ring-2 ring-white/95">
+                  <span className="w-5 h-5 rounded-full bg-white/[0.14] text-[8.5px] font-mono-num font-semibold text-[#F5F7FA] flex items-center justify-center ring-2 ring-[#12171E]">
                     +{extraListeners}
                   </span>
                 )}
               </div>
-              <span className="text-[11px] font-medium text-[#16222E] flex items-center gap-1">
-                {users.length === 0 && <Users className="w-3 h-3 text-[#526577]" />}
+              <span className="text-[11px] font-medium text-[#F5F7FA]/85 flex items-center gap-1">
+                {users.length === 0 && <Users className="w-3 h-3 text-[#F5F7FA]/55" />}
                 <span>{users.length} listening</span>
               </span>
             </button>

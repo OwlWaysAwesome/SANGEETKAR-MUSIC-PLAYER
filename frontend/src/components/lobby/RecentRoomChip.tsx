@@ -9,15 +9,15 @@ const RecentRoomChip: React.FC<RecentRoomChipProps> = ({ code, onSelect }) => (
   <button
     type="button"
     onClick={() => onSelect(code)}
-    className="lobby-session-token group inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#16222E]/[0.055] hover:bg-[#16222E] text-[#16222E] hover:text-white border border-[#16222E]/[0.08] hover:border-[#16222E] text-[12px] font-semibold uppercase tracking-[0.09em] cursor-pointer transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-[1px] active:scale-[0.97]"
+    className="lobby-session-token group inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-white/[0.055] hover:bg-[#F2F5F8] text-[#F5F7FA]/85 hover:text-[#0C1015] border border-white/[0.09] hover:border-[#F2F5F8] text-[11.5px] font-semibold uppercase tracking-[0.08em] cursor-pointer transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-[1px] active:scale-[0.97] shrink-0"
   >
     <span
-      className="inline-flex items-end gap-[2px] h-[10px] w-[10px] shrink-0"
+      className="inline-flex items-end gap-[2px] h-[9px] w-[9px] shrink-0"
       aria-hidden="true"
     >
-      <span className="lobby-token-eq-bar lobby-token-eq-1 w-[2px] h-full rounded-full bg-[#4A5E70] group-hover:bg-white/90" />
-      <span className="lobby-token-eq-bar lobby-token-eq-2 w-[2px] h-full rounded-full bg-[#16222E] group-hover:bg-white" />
-      <span className="lobby-token-eq-bar lobby-token-eq-3 w-[2px] h-full rounded-full bg-[#4A5E70] group-hover:bg-white/90" />
+      <span className="lobby-token-eq-bar lobby-token-eq-1 w-[1.8px] h-full rounded-full bg-[#F5F7FA]/45 group-hover:bg-[#0C1015]/70" />
+      <span className="lobby-token-eq-bar lobby-token-eq-2 w-[1.8px] h-full rounded-full bg-[#F5F7FA]/85 group-hover:bg-[#0C1015]" />
+      <span className="lobby-token-eq-bar lobby-token-eq-3 w-[1.8px] h-full rounded-full bg-[#F5F7FA]/45 group-hover:bg-[#0C1015]/70" />
     </span>
     <span className="font-mono-num">{code}</span>
   </button>

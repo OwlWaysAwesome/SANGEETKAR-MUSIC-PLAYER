@@ -20,10 +20,10 @@ const ToastContext = createContext<ToastContextType>({ showToast: () => {} });
 export const useToast = () => useContext(ToastContext);
 
 const ICON_WELL_STYLES: Record<ToastType, string> = {
-  success: 'bg-emerald-600/12 text-emerald-700 ring-1 ring-emerald-600/20',
-  error: 'bg-rose-600/12 text-rose-700 ring-1 ring-rose-600/20',
-  info: 'bg-sky-700/12 text-sky-800 ring-1 ring-sky-700/20',
-  warning: 'bg-amber-600/14 text-amber-800 ring-1 ring-amber-600/22',
+  success: 'bg-emerald-400/14 text-emerald-300 ring-1 ring-emerald-400/22',
+  error: 'bg-rose-400/14 text-rose-300 ring-1 ring-rose-400/22',
+  info: 'bg-white/[0.08] text-[#DCE5EE] ring-1 ring-white/14',
+  warning: 'bg-amber-400/14 text-amber-300 ring-1 ring-amber-400/24',
 };
 
 const TOAST_ICONS: Record<ToastType, React.ReactNode> = {
@@ -83,7 +83,7 @@ export const ToastProvider = ({ children }: { children: React.ReactNode }) => {
               key={toast.id}
               type="button"
               onClick={() => removeToast(isRemoving ? toast.id.replace('removing-', '') : toast.id)}
-              className={`pointer-events-auto frosted-anchor flex items-center gap-3 pl-2.5 pr-4 py-2.5 rounded-2xl text-left cursor-pointer hover:brightness-[1.02] transition-all ${
+              className={`pointer-events-auto frosted-anchor flex items-center gap-3 pl-2.5 pr-4 py-2.5 rounded-2xl text-left cursor-pointer hover:brightness-110 transition-all ${
                 isRemoving ? 'toast-exit' : 'toast-enter'
               }`}
             >
@@ -91,7 +91,7 @@ export const ToastProvider = ({ children }: { children: React.ReactNode }) => {
                 <img
                   src={toast.avatar}
                   alt=""
-                  className="w-7 h-7 rounded-full object-cover shrink-0 ring-1 ring-white/80"
+                  className="w-7 h-7 rounded-full object-cover shrink-0 ring-1 ring-white/20"
                 />
               ) : (
                 <span
@@ -100,7 +100,7 @@ export const ToastProvider = ({ children }: { children: React.ReactNode }) => {
                   {TOAST_ICONS[toast.type]}
                 </span>
               )}
-              <span className="text-[13px] font-medium text-[#16222E] leading-snug">
+              <span className="text-[13px] font-medium text-[#F5F7FA] leading-snug">
                 {toast.message}
               </span>
             </button>
