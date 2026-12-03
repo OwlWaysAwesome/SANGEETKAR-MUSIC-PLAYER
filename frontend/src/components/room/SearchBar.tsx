@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, Disc3, Link2, Loader2, Play, Plus, Search, Send, X } from 'lucide-react';
+import { ArrowRight, Disc3, Link2, Loader2, Play, Plus, Search, Send, X } from 'lucide-react';
 import { BACKEND_URL } from '../../config';
 import type { Track } from '../../types/room';
 
@@ -123,7 +123,7 @@ const SearchBar: React.FC<SearchBarProps> = ({
       if (controller.signal.aborted) return;
 
       if (!res.ok) {
-        setError(data.error || 'Search failed — please try again.');
+        setError(data.error || 'Search failed. Please try again.');
         setResults([]);
         return;
       }
@@ -136,7 +136,7 @@ const SearchBar: React.FC<SearchBarProps> = ({
       }
     } catch (err: unknown) {
       if (err instanceof Error && err.name === 'AbortError') return;
-      setError('Network hiccup — try searching again.');
+      setError('Network hiccup. Try searching again.');
     } finally {
       if (!controller.signal.aborted) {
         setIsSearching(false);
@@ -260,7 +260,7 @@ const SearchBar: React.FC<SearchBarProps> = ({
         'success'
       );
     } catch {
-      setError('Network error — please try again.');
+      setError('Network error. Please try again.');
     } finally {
       setIsImporting(false);
     }
@@ -385,14 +385,11 @@ const SearchBar: React.FC<SearchBarProps> = ({
       >
         <span className="shrink-0 flex items-center justify-center transition-colors">
           {isBusy ? (
-            <Loader2 className="w-4 h-4 text-white/80 animate-spin" />
+            <Loader2 className="w-4 h-4 text-[#16222E] animate-spin" />
           ) : isUrlInput ? (
-            <Link2
-              className="w-4 h-4"
-              style={{ color: 'color-mix(in srgb, var(--ambient-primary) 78%, #ffffff)' }}
-            />
+            <Link2 className="w-4 h-4 text-[#16222E]" />
           ) : (
-            <Search className="w-4 h-4 text-[var(--ink-tertiary)]" />
+            <Search className="w-4 h-4 text-[#6B7F92]" />
           )}
         </span>
 
@@ -422,7 +419,7 @@ const SearchBar: React.FC<SearchBarProps> = ({
           onKeyDown={handleKeyDown}
           placeholder={resolvedPlaceholder}
           aria-label={isSuggestMode ? 'Suggest songs or paste playlist link' : 'Search songs or paste music link'}
-          className="flex-1 min-w-0 bg-transparent text-[13px] text-[#f5f6fa] placeholder:text-white/42 focus:outline-none py-1"
+          className="flex-1 min-w-0 bg-transparent text-[13px] text-[#16222E] placeholder:text-[#6B7F92] focus:outline-none py-1"
         />
 
         {query ? (
@@ -430,7 +427,7 @@ const SearchBar: React.FC<SearchBarProps> = ({
             <button
               type="button"
               onClick={clearAll}
-              className="tactile-icon w-7 h-7 rounded-full flex items-center justify-center text-white/45 hover:text-white hover:bg-white/10 cursor-pointer"
+              className="tactile-icon w-7 h-7 rounded-full flex items-center justify-center text-[#6B7F92] hover:text-[#16222E] hover:bg-[#16222E]/[0.07] cursor-pointer"
               aria-label="Clear search"
             >
               <X className="w-3.5 h-3.5" />
@@ -457,12 +454,12 @@ const SearchBar: React.FC<SearchBarProps> = ({
 
       {/* Inline Error Banner */}
       {error && (
-        <div className="popover-enter absolute left-0 right-0 top-full mt-2 px-4 py-2.5 rounded-2xl glass-popover text-xs text-rose-200 flex items-center justify-between gap-2 z-[70]">
+        <div className="popover-enter absolute left-0 right-0 top-full mt-2 px-4 py-2.5 rounded-2xl glass-popover text-xs font-medium text-rose-700 flex items-center justify-between gap-2 z-[70]">
           <span>{error}</span>
           <button
             type="button"
             onClick={() => setError('')}
-            className="text-white/50 hover:text-white cursor-pointer"
+            className="text-[#526577] hover:text-[#16222E] cursor-pointer"
             aria-label="Dismiss error"
           >
             <X className="w-3.5 h-3.5" />
@@ -475,33 +472,27 @@ const SearchBar: React.FC<SearchBarProps> = ({
         <div className="popover-enter absolute left-0 right-0 top-full mt-2.5 rounded-[22px] glass-popover z-[70] max-h-[440px] overflow-hidden flex flex-col">
           {/* Smart URL Paste Action */}
           {isUrlInput ? (
-            <div className="w-full flex items-center gap-2 px-4 py-3.5 hover:bg-white/[0.05] transition-colors">
+            <div className="w-full flex items-center gap-2 px-4 py-3.5 hover:bg-[#16222E]/[0.04] transition-colors">
               <button
                 type="button"
                 onClick={() => handleImportUrl(trimmedQuery, false)}
                 disabled={isImporting}
                 className="flex-1 min-w-0 flex items-center gap-3 text-left cursor-pointer disabled:opacity-60"
               >
-                <span
-                  className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ring-1 ring-white/15"
-                  style={{
-                    background:
-                      'color-mix(in srgb, var(--ambient-primary) 26%, rgba(255,255,255,0.06))',
-                  }}
-                >
+                <span className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-[#16222E]/[0.07] border border-[#16222E]/[0.08]">
                   {isImporting ? (
-                    <Loader2 className="w-4 h-4 text-white animate-spin" />
+                    <Loader2 className="w-4 h-4 text-[#16222E] animate-spin" />
                   ) : (
-                    <Link2 className="w-4 h-4 text-white" />
+                    <Link2 className="w-4 h-4 text-[#16222E]" />
                   )}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="text-[13px] font-medium text-[#f5f6fa]">
+                  <p className="text-[13px] font-semibold text-[#16222E]">
                     {isImporting
                       ? `${isSuggestMode ? 'Resolving' : 'Importing'} ${getPlatformLabel(trimmedQuery)} link…`
                       : `${isSuggestMode ? 'Suggest' : 'Import'} from ${getPlatformLabel(trimmedQuery)}`}
                   </p>
-                  <p className="text-[11px] text-[var(--ink-secondary)] truncate mt-0.5">
+                  <p className="text-[11px] text-[#526577] truncate mt-0.5">
                     {trimmedQuery}
                   </p>
                 </div>
@@ -512,7 +503,7 @@ const SearchBar: React.FC<SearchBarProps> = ({
                   type="button"
                   onClick={() => handleImportUrl(trimmedQuery, true)}
                   disabled={isImporting}
-                  className="glass-pill px-2.5 py-1.5 rounded-full text-[11px] font-medium text-white/85 hover:text-white flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-50"
+                  className="glass-pill px-2.5 py-1.5 rounded-full text-[11px] font-medium text-[#16222E] flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-50"
                   title="Suggest for room vote or host approval"
                 >
                   <Send className="w-3 h-3" />
@@ -520,7 +511,7 @@ const SearchBar: React.FC<SearchBarProps> = ({
                 </button>
               )}
 
-              <span className="glass-pill px-2.5 py-1 rounded-full font-mono-num text-[10px] text-white/80 shrink-0">
+              <span className="px-2.5 py-1 rounded-full bg-[#16222E]/[0.06] font-mono-num text-[10px] font-medium text-[#4A5E70] shrink-0">
                 Enter
               </span>
             </div>
@@ -528,7 +519,7 @@ const SearchBar: React.FC<SearchBarProps> = ({
             <div className="overflow-y-auto thin-scroll">
               {/* Real-Time Autocomplete Query Suggestions */}
               {visibleSuggestions.length > 0 && (
-                <div className="p-1.5 border-b border-white/[0.07]">
+                <div className="p-1.5 border-b border-[#16222E]/[0.08]">
                   {visibleSuggestions.map((suggestion, idx) => {
                     const isActive = activeIndex === idx;
                     return (
@@ -538,12 +529,14 @@ const SearchBar: React.FC<SearchBarProps> = ({
                         onMouseEnter={() => setActiveIndex(idx)}
                         onClick={() => handlePickSuggestion(suggestion)}
                         className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left transition-colors cursor-pointer ${
-                          isActive ? 'bg-white/[0.11] text-white' : 'text-[var(--ink-secondary)] hover:bg-white/[0.07] hover:text-white'
+                          isActive
+                            ? 'bg-[#16222E]/[0.07] text-[#16222E]'
+                            : 'text-[#4A5E70] hover:bg-[#16222E]/[0.05] hover:text-[#16222E]'
                         }`}
                       >
-                        <Search className="w-3.5 h-3.5 text-[var(--ink-tertiary)] shrink-0" />
+                        <Search className="w-3.5 h-3.5 text-[#6B7F92] shrink-0" />
                         <span className="text-[13px] truncate flex-1">{suggestion}</span>
-                        <ArrowUpRight className="w-3.5 h-3.5 text-white/30 shrink-0" />
+                        <ArrowRight className="w-3.5 h-3.5 text-[#6B7F92] shrink-0" />
                       </button>
                     );
                   })}
@@ -554,13 +547,13 @@ const SearchBar: React.FC<SearchBarProps> = ({
               {visibleTracks.length > 0 ? (
                 <div className="p-1.5">
                   <div className="flex items-center justify-between px-2.5 pt-1 pb-1.5">
-                    <span className="text-[10.5px] font-medium text-[var(--ink-tertiary)]">
+                    <span className="text-[10.5px] font-medium text-[#6B7F92]">
                       {isSuggestMode ? 'Suggest a track' : 'Tracks'}
                     </span>
                     <button
                       type="button"
                       onClick={() => setIsOpen(false)}
-                      className="text-[10.5px] font-medium text-[var(--ink-tertiary)] hover:text-white transition-colors cursor-pointer"
+                      className="text-[10.5px] font-medium text-[#6B7F92] hover:text-[#16222E] transition-colors cursor-pointer"
                     >
                       Close
                     </button>
@@ -574,7 +567,7 @@ const SearchBar: React.FC<SearchBarProps> = ({
                         key={res.videoId}
                         onMouseEnter={() => setActiveIndex(itemIndex)}
                         className={`group flex items-center gap-3 p-2 rounded-xl transition-colors ${
-                          isActive ? 'bg-white/[0.1]' : 'hover:bg-white/[0.07]'
+                          isActive ? 'bg-[#16222E]/[0.07]' : 'hover:bg-[#16222E]/[0.05]'
                         }`}
                       >
                         <button
@@ -582,7 +575,7 @@ const SearchBar: React.FC<SearchBarProps> = ({
                           onClick={() => handleSelectTrack(res, false)}
                           className="flex items-center gap-3 flex-1 min-w-0 text-left cursor-pointer"
                         >
-                          <div className="relative w-10 h-10 rounded-lg overflow-hidden bg-white/[0.06] shrink-0">
+                          <div className="relative w-10 h-10 rounded-lg overflow-hidden bg-[#16222E]/[0.07] shrink-0">
                             {res.thumbnail ? (
                               <img
                                 src={res.thumbnail}
@@ -591,10 +584,10 @@ const SearchBar: React.FC<SearchBarProps> = ({
                               />
                             ) : (
                               <div className="w-full h-full flex items-center justify-center">
-                                <Disc3 className="w-4 h-4 text-white/30" />
+                                <Disc3 className="w-4 h-4 text-[#6B7F92]" />
                               </div>
                             )}
-                            <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                            <div className="absolute inset-0 bg-[#16222E]/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                               {isSuggestMode ? (
                                 <Send className="w-3.5 h-3.5 text-white" />
                               ) : (
@@ -603,13 +596,13 @@ const SearchBar: React.FC<SearchBarProps> = ({
                             </div>
                           </div>
                           <div className="min-w-0 flex-1">
-                            <p className="text-[13px] font-medium text-[#f5f6fa] truncate">
+                            <p className="text-[13px] font-medium text-[#16222E] truncate">
                               {res.title}
                             </p>
-                            <p className="text-[11px] text-[var(--ink-secondary)] truncate mt-0.5">
+                            <p className="text-[11px] text-[#526577] truncate mt-0.5">
                               {res.author}
                               {res.durationText ? (
-                                <span className="font-mono-num text-[var(--ink-tertiary)]">
+                                <span className="font-mono-num text-[#6B7F92]">
                                   {' '}
                                   · {res.durationText}
                                 </span>
@@ -622,7 +615,7 @@ const SearchBar: React.FC<SearchBarProps> = ({
                           <button
                             type="button"
                             onClick={() => handleSelectTrack(res, false)}
-                            className="glass-pill px-3 py-1.5 rounded-full text-[11px] font-medium text-white/90 hover:text-white flex items-center gap-1.5 shrink-0 cursor-pointer"
+                            className="glass-pill px-3 py-1.5 rounded-full text-[11px] font-medium text-[#16222E] flex items-center gap-1.5 shrink-0 cursor-pointer"
                             title="Suggest for room vote or host approval"
                           >
                             <Send className="w-3 h-3" />
@@ -634,7 +627,7 @@ const SearchBar: React.FC<SearchBarProps> = ({
                               <button
                                 type="button"
                                 onClick={() => handleSuggestSingle(res)}
-                                className="tactile-icon w-7 h-7 rounded-full text-white/55 hover:text-white hover:bg-white/10 flex items-center justify-center shrink-0 cursor-pointer"
+                                className="tactile-icon w-7 h-7 rounded-full text-[#526577] hover:text-[#16222E] hover:bg-[#16222E]/[0.07] flex items-center justify-center shrink-0 cursor-pointer"
                                 title="Suggest for room vote"
                                 aria-label={`Suggest ${res.title}`}
                               >
@@ -644,7 +637,7 @@ const SearchBar: React.FC<SearchBarProps> = ({
                             <button
                               type="button"
                               onClick={() => handleSelectTrack(res, true)}
-                              className="glass-pill px-2.5 py-1 rounded-full text-[11px] font-medium text-white/80 hover:text-white shrink-0 cursor-pointer"
+                              className="px-2.5 py-1 rounded-full bg-[#16222E]/[0.06] hover:bg-[#16222E]/[0.11] text-[11px] font-medium text-[#4A5E70] hover:text-[#16222E] shrink-0 cursor-pointer transition-colors"
                               title="Play next"
                             >
                               Next
@@ -652,7 +645,7 @@ const SearchBar: React.FC<SearchBarProps> = ({
                             <button
                               type="button"
                               onClick={() => handleSelectTrack(res, false)}
-                              className="tactile-icon w-8 h-8 rounded-full bg-white/[0.1] hover:bg-white text-white hover:text-[#090a10] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                              className="tactile-icon w-8 h-8 rounded-full bg-[#16222E]/[0.08] hover:bg-[#16222E] text-[#16222E] hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                               title="Add to queue"
                               aria-label={`Add ${res.title} to queue`}
                             >

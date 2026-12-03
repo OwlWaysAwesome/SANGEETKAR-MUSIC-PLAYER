@@ -254,11 +254,11 @@ const LyricsPanel: React.FC<LyricsPanelProps> = ({
   if (!trackVideoId || state === 'idle') {
     return (
       <div className="h-full flex flex-col items-center justify-center text-center px-6 gap-2.5">
-        <div className="w-11 h-11 rounded-2xl glass-pill flex items-center justify-center text-white/45">
+        <div className="w-11 h-11 rounded-2xl bg-[#16222E]/[0.06] border border-[#16222E]/[0.08] flex items-center justify-center text-[#526577]">
           <Music2 className="w-5 h-5" strokeWidth={1.6} />
         </div>
-        <p className="text-sm font-medium text-[var(--ink-secondary)]">No track playing</p>
-        <p className="text-xs text-[var(--ink-tertiary)] max-w-[220px] leading-relaxed">
+        <p className="text-sm font-semibold text-[#16222E]">No track playing</p>
+        <p className="text-xs text-[#526577] max-w-[220px] leading-relaxed">
           Start any song to follow along with live synced lyrics.
         </p>
       </div>
@@ -270,7 +270,7 @@ const LyricsPanel: React.FC<LyricsPanelProps> = ({
       {/* Compact Lyrics Controls Toolbar */}
       <div className="flex items-center justify-between gap-2 px-4 pt-3 pb-1.5 shrink-0">
         <div className="min-w-0 flex items-center gap-2">
-          <span className="text-[11px] font-medium text-[var(--ink-tertiary)] truncate">
+          <span className="text-[11px] font-medium text-[#6B7F92] truncate">
             {state === 'found' && syncedLyrics.length > 0
               ? canControl
                 ? 'Synced · tap line to seek'
@@ -284,11 +284,11 @@ const LyricsPanel: React.FC<LyricsPanelProps> = ({
         <div className="flex items-center gap-1.5 shrink-0">
           {/* Sync timing offset nudge (-0.5s / +0.5s) */}
           {state === 'found' && syncedLyrics.length > 0 && (
-            <div className="flex items-center gap-0.5 rounded-full bg-white/[0.05] ring-1 ring-white/[0.08] px-1 py-0.5">
+            <div className="flex items-center gap-0.5 rounded-full bg-[#16222E]/[0.06] border border-[#16222E]/[0.08] px-1 py-0.5">
               <button
                 type="button"
                 onClick={() => setOffsetSec((v) => Math.round((v - 0.5) * 10) / 10)}
-                className="w-5 h-5 rounded-full flex items-center justify-center text-white/60 hover:text-white hover:bg-white/10 cursor-pointer"
+                className="w-5 h-5 rounded-full flex items-center justify-center text-[#4A5E70] hover:text-[#16222E] hover:bg-[#16222E]/[0.07] cursor-pointer"
                 title="Delay lyrics by 0.5s"
                 aria-label="Delay lyrics by 0.5 seconds"
               >
@@ -298,7 +298,7 @@ const LyricsPanel: React.FC<LyricsPanelProps> = ({
                 type="button"
                 onClick={() => setOffsetSec(DEFAULT_LYRICS_OFFSET_SEC)}
                 disabled={offsetSec === DEFAULT_LYRICS_OFFSET_SEC}
-                className="font-mono-num text-[10px] px-1.5 text-white/75 hover:text-white disabled:text-white/50 cursor-pointer disabled:cursor-default"
+                className="font-mono-num text-[10px] font-medium px-1.5 text-[#16222E] hover:text-[#4A5E70] disabled:text-[#6B7F92] cursor-pointer disabled:cursor-default"
                 title="Lyrics timing offset (click to reset to 0s)"
               >
                 {`${offsetSec > 0 ? '+' : ''}${offsetSec.toFixed(1)}s`}
@@ -306,7 +306,7 @@ const LyricsPanel: React.FC<LyricsPanelProps> = ({
               <button
                 type="button"
                 onClick={() => setOffsetSec((v) => Math.round((v + 0.5) * 10) / 10)}
-                className="w-5 h-5 rounded-full flex items-center justify-center text-white/60 hover:text-white hover:bg-white/10 cursor-pointer"
+                className="w-5 h-5 rounded-full flex items-center justify-center text-[#4A5E70] hover:text-[#16222E] hover:bg-[#16222E]/[0.07] cursor-pointer"
                 title="Advance lyrics by 0.5s"
                 aria-label="Advance lyrics by 0.5 seconds"
               >
@@ -323,7 +323,9 @@ const LyricsPanel: React.FC<LyricsPanelProps> = ({
               if (!manualQuery) setManualQuery(trackTitle);
             }}
             className={`glass-pill w-7 h-7 rounded-full flex items-center justify-center cursor-pointer ${
-              showManualSearch ? 'text-white ring-1 ring-white/20' : 'text-white/65 hover:text-white'
+              showManualSearch
+                ? 'bg-white/90 text-[#16222E] border-white'
+                : 'text-[#4A5E70] hover:text-[#16222E]'
             }`}
             title="Search different lyrics"
             aria-label="Search lyrics manually"
@@ -335,7 +337,7 @@ const LyricsPanel: React.FC<LyricsPanelProps> = ({
             <button
               type="button"
               onClick={onToggleExpand}
-              className="glass-pill px-2.5 py-1 rounded-full text-[11px] font-medium text-white/80 hover:text-white flex items-center gap-1.5 cursor-pointer"
+              className="glass-pill px-2.5 py-1 rounded-full text-[11px] font-medium text-[#16222E] flex items-center gap-1.5 cursor-pointer"
               title={isExpanded ? 'Return to artwork' : 'Expand lyrics to stage'}
             >
               {isExpanded ? (
@@ -362,14 +364,14 @@ const LyricsPanel: React.FC<LyricsPanelProps> = ({
               type="text"
               value={manualQuery}
               onChange={(e) => setManualQuery(e.target.value)}
-              placeholder="Song title & artist…"
+              placeholder="Song title and artist…"
               autoFocus
-              className="flex-1 min-w-0 bg-transparent text-xs text-[#f5f6fa] placeholder:text-white/40 focus:outline-none py-1"
+              className="flex-1 min-w-0 bg-transparent text-xs text-[#16222E] placeholder:text-[#6B7F92] focus:outline-none py-1"
             />
             <button
               type="submit"
               disabled={!manualQuery.trim()}
-              className="glass-cta px-3 py-1 rounded-full text-[11px] font-semibold cursor-pointer disabled:opacity-40"
+              className="glass-cta px-3 py-1 rounded-full text-[11px] font-medium cursor-pointer disabled:opacity-40"
             >
               Find
             </button>
@@ -390,15 +392,15 @@ const LyricsPanel: React.FC<LyricsPanelProps> = ({
         </div>
       ) : state === 'not_found' ? (
         <div className="flex-1 flex flex-col items-center justify-center text-center px-6 gap-2.5">
-          <p className="text-sm font-medium text-[var(--ink-secondary)]">No lyrics matched automatically</p>
-          <p className="text-xs text-[var(--ink-tertiary)] truncate max-w-[260px]">{trackTitle}</p>
+          <p className="text-sm font-semibold text-[#16222E]">No lyrics matched automatically</p>
+          <p className="text-xs text-[#526577] truncate max-w-[260px]">{trackTitle}</p>
           <button
             type="button"
             onClick={() => {
               setShowManualSearch(true);
               setManualQuery(trackTitle);
             }}
-            className="glass-pill mt-1 px-3.5 py-1.5 rounded-full text-xs font-medium text-white/85 flex items-center gap-1.5 cursor-pointer"
+            className="glass-pill mt-1 px-3.5 py-1.5 rounded-full text-xs font-medium text-[#16222E] flex items-center gap-1.5 cursor-pointer"
           >
             <Search className="w-3.5 h-3.5" />
             <span>Search lyrics manually</span>
@@ -406,13 +408,13 @@ const LyricsPanel: React.FC<LyricsPanelProps> = ({
         </div>
       ) : state === 'error' ? (
         <div className="flex-1 flex flex-col items-center justify-center text-center px-6 gap-2">
-          <p className="text-sm font-medium text-rose-300/90">Couldn&apos;t load lyrics</p>
+          <p className="text-sm font-medium text-rose-700">Couldn&apos;t load lyrics</p>
           <button
             type="button"
             onClick={() =>
               fetchLyrics({ title: trackTitle, artist: trackAuthor, duration: effectiveDuration })
             }
-            className="glass-pill px-3.5 py-1.5 rounded-full text-xs font-medium text-white/85 flex items-center gap-1.5 cursor-pointer"
+            className="glass-pill px-3.5 py-1.5 rounded-full text-xs font-medium text-[#16222E] flex items-center gap-1.5 cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Retry</span>
@@ -440,18 +442,18 @@ const LyricsPanel: React.FC<LyricsPanelProps> = ({
                 onClick={() => clickable && onSeek?.(Math.max(0, line.time - offsetSec))}
                 className={`lyrics-line group w-full text-left flex items-baseline justify-between gap-3 rounded-xl transition-colors ${
                   isStage ? 'py-2.5 px-3' : 'py-2 px-2'
-                } ${clickable ? 'cursor-pointer hover:bg-white/[0.04]' : 'cursor-default'} ${
+                } ${clickable ? 'cursor-pointer hover:bg-[#16222E]/[0.05]' : 'cursor-default'} ${
                   isActive
                     ? isStage
-                      ? 'text-[#ffffff] text-2xl sm:text-3xl lg:text-[34px] font-semibold tracking-[-0.025em] leading-[1.24]'
-                      : 'text-[#ffffff] text-[17px] font-semibold tracking-[-0.015em] leading-snug'
+                      ? 'text-[#16222E] text-2xl sm:text-3xl lg:text-[34px] font-semibold tracking-[-0.025em] leading-[1.24]'
+                      : 'text-[#16222E] text-[17px] font-semibold tracking-[-0.015em] leading-snug'
                     : i < activeLine
                     ? isStage
-                      ? 'text-white/28 text-lg sm:text-xl font-medium leading-snug'
-                      : 'text-white/30 text-[14px] leading-snug'
+                      ? 'text-[#16222E]/32 text-lg sm:text-xl font-medium leading-snug'
+                      : 'text-[#16222E]/35 text-[14px] leading-snug'
                     : isStage
-                    ? 'text-white/50 text-lg sm:text-xl font-medium leading-snug'
-                    : 'text-white/52 text-[14px] leading-snug'
+                    ? 'text-[#4A5E70]/70 text-lg sm:text-xl font-medium leading-snug'
+                    : 'text-[#4A5E70]/75 text-[14px] leading-snug'
                 }`}
                 style={{
                   filter: !isActive && distance > 3 ? 'blur(0.45px)' : 'none',
@@ -459,7 +461,7 @@ const LyricsPanel: React.FC<LyricsPanelProps> = ({
               >
                 <span className="flex-1">{line.text}</span>
                 {clickable && (
-                  <span className="font-mono-num text-[10px] text-white/40 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+                  <span className="font-mono-num text-[10px] text-[#6B7F92] opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
                     {formatLyricTimestamp(line.time)}
                   </span>
                 )}
@@ -478,7 +480,7 @@ const LyricsPanel: React.FC<LyricsPanelProps> = ({
           {plainLyrics.split('\n').map((line, i) => (
             <p
               key={i}
-              className={`py-1 leading-relaxed text-[var(--ink-secondary)] ${
+              className={`py-1 leading-relaxed text-[#4A5E70] ${
                 isStage ? 'text-base sm:text-lg' : 'text-[13px]'
               } ${line.trim() === '' ? 'h-3' : ''}`}
             >

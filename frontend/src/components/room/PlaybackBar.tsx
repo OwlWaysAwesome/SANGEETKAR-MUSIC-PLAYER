@@ -192,7 +192,7 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
   const mobileSeekHandlers = makeSeekHandlers(mobileScrubberRef);
 
   const renderVolumeIcon = () => {
-    if (effectiveVolume === 0) return <VolumeX className="w-[17px] h-[17px] text-white/45" />;
+    if (effectiveVolume === 0) return <VolumeX className="w-[17px] h-[17px] text-[#6B7F92]" />;
     if (effectiveVolume < 45) return <Volume1 className="w-[17px] h-[17px]" />;
     return <Volume2 className="w-[17px] h-[17px]" />;
   };
@@ -221,8 +221,8 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
             animationDuration: bar.dur,
             backgroundColor:
               idx >= 3 && idx <= 5
-                ? 'rgba(255, 255, 255, 0.92)'
-                : 'color-mix(in srgb, var(--ambient-primary) 52%, rgba(255, 255, 255, 0.56))',
+                ? 'rgba(22, 34, 46, 0.78)'
+                : 'rgba(22, 34, 46, 0.34)',
           }}
         />
       ))}
@@ -232,79 +232,75 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
   return (
     <footer className="relative z-20 w-full shrink-0">
       {/* ================================================================
-          DESKTOP: FLOATING TOP-BEAM GLASS CAPSULE + SCULPTED TRANSPORT
+          DESKTOP: FLOATING MILKY-FROSTED PLAYBACK DOCK
           ================================================================ */}
-      <div className="hidden md:flex flex-col items-center px-3 pb-0.5 pt-1.5 gap-2.5">
-        {/* Top-Beam Obsidian Capsule Scrubber */}
-        <div className="w-full max-w-[560px] relative">
-          <div className="glass-capsule rounded-full px-3.5 py-2 flex items-center gap-3 relative">
-            {/* Interactive Top-Edge Luminous Progress Beam (flush on top border) */}
+      <div className="hidden md:flex flex-col items-center px-3 pb-1 pt-1.5">
+        <div className="w-full max-w-[820px] frosted-anchor rounded-[26px] px-5 pt-3 pb-3 flex flex-col gap-3 relative">
+          {/* Interactive Top-Edge Progress Scrubber */}
+          <div
+            ref={desktopScrubberRef}
+            role="slider"
+            tabIndex={canControl && videoId ? 0 : -1}
+            aria-label="Seek timeline"
+            aria-valuemin={0}
+            aria-valuemax={Math.round(duration)}
+            aria-valuenow={Math.round(progress)}
+            onKeyDown={(e) => {
+              if (!canControl || !duration) return;
+              if (e.key === 'ArrowRight') onSeekCommit(Math.min(duration, progress + 5));
+              if (e.key === 'ArrowLeft') onSeekCommit(Math.max(0, progress - 5));
+            }}
+            {...desktopSeekHandlers}
+            className={`absolute top-0 -translate-y-1/2 left-7 right-7 h-5 flex items-center group touch-none z-20 ${
+              canControl && videoId ? 'cursor-pointer' : 'cursor-default'
+            }`}
+          >
+            {hoverTime !== null && duration > 0 && (
+              <div
+                className="absolute -top-6 -translate-x-1/2 px-2.5 py-0.5 rounded-full glass-popover font-mono-num text-[10px] font-medium text-[#16222E] pointer-events-none"
+                style={{ left: `${Math.min(96, Math.max(4, hoverPercent))}%` }}
+              >
+                {formatTime(hoverTime)}
+              </div>
+            )}
+
             <div
-              ref={desktopScrubberRef}
-              role="slider"
-              tabIndex={canControl && videoId ? 0 : -1}
-              aria-label="Seek timeline"
-              aria-valuemin={0}
-              aria-valuemax={Math.round(duration)}
-              aria-valuenow={Math.round(progress)}
-              onKeyDown={(e) => {
-                if (!canControl || !duration) return;
-                if (e.key === 'ArrowRight') onSeekCommit(Math.min(duration, progress + 5));
-                if (e.key === 'ArrowLeft') onSeekCommit(Math.max(0, progress - 5));
-              }}
-              {...desktopSeekHandlers}
-              className={`absolute top-0 -translate-y-1/2 left-6 right-6 h-5 flex items-center group touch-none z-20 ${
-                canControl && videoId ? 'cursor-pointer' : 'cursor-default'
+              className={`w-full rounded-full bg-[#16222E]/[0.11] overflow-hidden relative transition-all duration-150 ${
+                isDraggingSeek ? 'h-[4.5px]' : 'h-[2.5px] group-hover:h-[4px]'
               }`}
             >
-              {hoverTime !== null && duration > 0 && (
-                <div
-                  className="absolute -top-6 -translate-x-1/2 px-2 py-0.5 rounded-full glass-popover font-mono-num text-[10px] text-white pointer-events-none"
-                  style={{ left: `${Math.min(96, Math.max(4, hoverPercent))}%` }}
-                >
-                  {formatTime(hoverTime)}
-                </div>
-              )}
-
               <div
-                className={`w-full rounded-full bg-white/10 overflow-hidden relative transition-all duration-150 ${
-                  isDraggingSeek ? 'h-[4.5px]' : 'h-[2px] group-hover:h-[4px]'
-                }`}
-              >
-                <div
-                  className="absolute inset-y-0 left-0 bg-white/18 transition-all duration-300"
-                  style={{ width: `${bufferedPct}%` }}
-                />
-                <div
-                  className="absolute inset-y-0 left-0 rounded-full"
-                  style={{
-                    width: `${progressPct}%`,
-                    background:
-                      'linear-gradient(90deg, color-mix(in srgb, var(--ambient-primary) 70%, #ffffff) 0%, #ffffff 100%)',
-                    boxShadow:
-                      '0 0 12px color-mix(in srgb, var(--ambient-primary) 75%, #ffffff)',
-                  }}
-                />
-              </div>
-
-              {videoId && canControl && (
-                <div
-                  className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full bg-white shadow-[0_0_10px_rgba(255,255,255,0.85)] transition-all duration-150 pointer-events-none ${
-                    isDraggingSeek
-                      ? 'opacity-100 scale-125'
-                      : 'opacity-0 group-hover:opacity-100 scale-90 group-hover:scale-100'
-                  }`}
-                  style={{ left: `${progressPct}%` }}
-                />
-              )}
+                className="absolute inset-y-0 left-0 bg-[#16222E]/[0.18] transition-all duration-300"
+                style={{ width: `${bufferedPct}%` }}
+              />
+              <div
+                className="absolute inset-y-0 left-0 rounded-full"
+                style={{
+                  width: `${progressPct}%`,
+                  background: 'linear-gradient(90deg, #526577 0%, #16222E 100%)',
+                }}
+              />
             </div>
 
-            {/* Capsule Left: Mini Cover + Track Identity */}
+            {videoId && canControl && (
+              <div
+                className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-[#16222E] ring-2 ring-white shadow-sm transition-all duration-150 pointer-events-none ${
+                  isDraggingSeek
+                    ? 'opacity-100 scale-120'
+                    : 'opacity-0 group-hover:opacity-100 scale-90 group-hover:scale-100'
+                }`}
+                style={{ left: `${progressPct}%` }}
+              />
+            )}
+          </div>
+
+          {/* Upper Strip: Track Identity + Waveform + Tabular Timestamps */}
+          <div className="flex items-center gap-3 pb-2.5 border-b border-[#16222E]/[0.07]">
             <button
               type="button"
               onClick={currentTrack ? onToggleLyrics : undefined}
               disabled={!currentTrack}
-              className="relative w-9 h-9 rounded-xl overflow-hidden bg-white/[0.06] ring-1 ring-white/12 shrink-0 group cursor-pointer disabled:cursor-default"
+              className="relative w-9 h-9 rounded-xl overflow-hidden bg-[#16222E]/[0.06] ring-1 ring-[#16222E]/[0.08] shrink-0 group cursor-pointer disabled:cursor-default"
               title={currentTrack ? (showLyrics ? 'Return to 3D Deck' : 'Open Cinema Lyrics') : undefined}
             >
               {thumbnailUrl ? (
@@ -315,257 +311,232 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
                 />
               ) : (
                 <div className="w-full h-full flex items-center justify-center">
-                  <Disc3 className="w-4 h-4 text-white/25" />
+                  <Disc3 className="w-4 h-4 text-[#6B7F92]" />
                 </div>
               )}
             </button>
 
             <div className="min-w-0 flex-1">
-              <p className="text-[13px] font-semibold text-[#f5f6fa] truncate leading-snug">
+              <p className="text-[13px] font-semibold text-[#16222E] truncate leading-snug">
                 {currentTrack ? currentTrack.title : 'Nothing playing'}
               </p>
-              <p className="text-[11px] text-[var(--ink-secondary)] truncate mt-0.5">
+              <p className="text-[11px] text-[#526577] truncate mt-0.5">
                 {currentTrack ? currentTrack.author : 'Search above or paste a link'}
               </p>
             </div>
 
-            {/* Capsule Right: Symmetrical Live Waveform + Tabular Time */}
             {renderWaveform(false)}
 
             <button
               type="button"
               onClick={() => setShowRemaining((v) => !v)}
-              className="font-mono-num text-[11px] text-white/75 hover:text-white shrink-0 pr-1.5 cursor-pointer transition-colors"
-              title="Toggle elapsed / remaining time"
+              className="font-mono-num text-[11px] font-medium text-[#16222E] hover:text-[#4A5E70] shrink-0 pr-0.5 cursor-pointer transition-colors flex items-center gap-1.5"
+              title="Toggle elapsed and remaining time"
             >
-              {formatTime(progress)}{' '}
-              <span className="text-white/35">/</span>{' '}
-              <span className="text-white/55">
+              <span>{formatTime(progress)}</span>
+              <span className="text-[#6B7F92]">·</span>
+              <span className="text-[#526577]">
                 {showRemaining && duration > 0 ? `-${formatTime(remainingSec)}` : formatTime(duration)}
               </span>
             </button>
           </div>
-        </div>
 
-        {/* Bottom Transport Row (Left: Volume | Center: Sculpted Play Ring & Transport | Right: Lyrics, Chat, Panel) */}
-        <div className="w-full max-w-[920px] grid grid-cols-[1fr_auto_1fr] items-center gap-4">
-          {/* Left: Pointer-Draggable Liquid-Glass Volume Slider */}
-          <div className="flex items-center gap-1.5 justify-start">
-            <button
-              type="button"
-              onClick={onToggleMute}
-              className="tactile-icon w-8 h-8 rounded-full flex items-center justify-center text-[var(--ink-secondary)] hover:text-white hover:bg-white/[0.08] cursor-pointer"
-              title={isMuted ? 'Unmute' : 'Mute'}
-              aria-label={isMuted ? 'Unmute' : 'Mute'}
-            >
-              {renderVolumeIcon()}
-            </button>
+          {/* Lower Transport Row (Left: Volume | Center: Tactile Transport | Right: Lyrics, Chat, Panel) */}
+          <div className="w-full grid grid-cols-[1fr_auto_1fr] items-center gap-4">
+            {/* Left: Pointer-Draggable Volume Slider */}
+            <div className="flex items-center gap-1.5 justify-start">
+              <button
+                type="button"
+                onClick={onToggleMute}
+                className="tactile-icon w-8 h-8 rounded-full flex items-center justify-center text-[#4A5E70] hover:text-[#16222E] hover:bg-[#16222E]/[0.06] cursor-pointer"
+                title={isMuted ? 'Unmute' : 'Mute'}
+                aria-label={isMuted ? 'Unmute' : 'Mute'}
+              >
+                {renderVolumeIcon()}
+              </button>
 
-            <div
-              ref={volumeRailRef}
-              role="slider"
-              tabIndex={0}
-              aria-label="Volume"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={effectiveVolume}
-              onPointerDown={(e) => {
-                e.currentTarget.setPointerCapture(e.pointerId);
-                setIsDraggingVolume(true);
-                updateVolumeFromClientX(e.clientX);
-              }}
-              onPointerMove={(e) => {
-                if (isDraggingVolume) updateVolumeFromClientX(e.clientX);
-              }}
-              onPointerUp={() => setIsDraggingVolume(false)}
-              onPointerCancel={() => setIsDraggingVolume(false)}
-              className="relative w-24 h-6 flex items-center group cursor-pointer touch-none"
-            >
               <div
-                className={`w-full rounded-full bg-white/14 overflow-hidden transition-all duration-150 ${
-                  isDraggingVolume ? 'h-[6px]' : 'h-[4px] group-hover:h-[5px]'
-                }`}
+                ref={volumeRailRef}
+                role="slider"
+                tabIndex={0}
+                aria-label="Volume"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={effectiveVolume}
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  setIsDraggingVolume(true);
+                  updateVolumeFromClientX(e.clientX);
+                }}
+                onPointerMove={(e) => {
+                  if (isDraggingVolume) updateVolumeFromClientX(e.clientX);
+                }}
+                onPointerUp={() => setIsDraggingVolume(false)}
+                onPointerCancel={() => setIsDraggingVolume(false)}
+                className="relative w-24 h-6 flex items-center group cursor-pointer touch-none"
               >
                 <div
-                  className="h-full rounded-full"
-                  style={{
-                    width: `${effectiveVolume}%`,
-                    background:
-                      'linear-gradient(90deg, color-mix(in srgb, var(--ambient-primary) 75%, #ffffff) 0%, #ffffff 100%)',
-                  }}
+                  className={`w-full rounded-full bg-[#16222E]/[0.12] overflow-hidden transition-all duration-150 ${
+                    isDraggingVolume ? 'h-[6px]' : 'h-[4px] group-hover:h-[5px]'
+                  }`}
+                >
+                  <div
+                    className="h-full rounded-full bg-[#16222E]"
+                    style={{ width: `${effectiveVolume}%` }}
+                  />
+                </div>
+                <div
+                  className={`absolute w-3 h-3 rounded-full bg-[#16222E] ring-2 ring-white shadow-sm -translate-x-1/2 pointer-events-none transition-transform duration-150 ${
+                    isDraggingVolume ? 'scale-115 opacity-100' : 'opacity-0 group-hover:opacity-100 scale-95'
+                  }`}
+                  style={{ left: `${effectiveVolume}%` }}
                 />
               </div>
-              <div
-                className={`absolute w-3 h-3 rounded-full bg-white shadow-[0_2px_8px_rgba(0,0,0,0.6)] -translate-x-1/2 pointer-events-none transition-transform duration-150 ${
-                  isDraggingVolume ? 'scale-115 opacity-100' : 'opacity-0 group-hover:opacity-100 scale-95'
-                }`}
-                style={{ left: `${effectiveVolume}%` }}
-              />
             </div>
-          </div>
 
-          {/* Center: Sculpted Transport Cluster (matching reference focus) */}
-          <div className="flex items-center gap-5 sm:gap-6">
-            <button
-              type="button"
-              onClick={onToggleShuffle}
-              disabled={!canControl}
-              className={`tactile-icon relative w-8 h-8 rounded-full flex items-center justify-center cursor-pointer disabled:opacity-30 ${
-                isShuffle ? 'text-white' : 'text-[var(--ink-tertiary)] hover:text-white'
-              }`}
-              title="Shuffle queue"
-              aria-label="Shuffle queue"
-              aria-pressed={isShuffle}
-            >
-              <Shuffle className="w-[16px] h-[16px]" />
-              {isShuffle && (
-                <span
-                  className="absolute bottom-0.5 w-1 h-1 rounded-full"
-                  style={{
-                    backgroundColor: 'color-mix(in srgb, var(--ambient-primary) 78%, #ffffff)',
-                  }}
-                />
-              )}
-            </button>
+            {/* Center: Monochrome Transport Cluster with Solid Dark-Slate Play Ring */}
+            <div className="flex items-center gap-4 sm:gap-5">
+              <button
+                type="button"
+                onClick={onToggleShuffle}
+                disabled={!canControl}
+                className={`tactile-icon relative w-8 h-8 rounded-full flex items-center justify-center cursor-pointer disabled:opacity-30 ${
+                  isShuffle ? 'text-[#16222E]' : 'text-[#6B7F92] hover:text-[#16222E]'
+                }`}
+                title="Shuffle queue"
+                aria-label="Shuffle queue"
+                aria-pressed={isShuffle}
+              >
+                <Shuffle className="w-[16px] h-[16px]" />
+                {isShuffle && (
+                  <span className="absolute bottom-0.5 w-1 h-1 rounded-full bg-[#16222E]" />
+                )}
+              </button>
 
-            <button
-              type="button"
-              onClick={onPlayPrevious}
-              disabled={!canControl || !canGoPrevious}
-              className="tactile-icon w-9 h-9 rounded-full flex items-center justify-center text-white/85 hover:text-white hover:bg-white/[0.08] cursor-pointer disabled:opacity-25 disabled:hover:bg-transparent"
-              title="Previous track"
-              aria-label="Previous track"
-            >
-              <SkipBack className="w-[19px] h-[19px] fill-current" />
-            </button>
+              <button
+                type="button"
+                onClick={onPlayPrevious}
+                disabled={!canControl || !canGoPrevious}
+                className="tactile-icon w-9 h-9 rounded-full flex items-center justify-center text-[#16222E] hover:bg-[#16222E]/[0.07] cursor-pointer disabled:opacity-25 disabled:hover:bg-transparent"
+                title="Previous track"
+                aria-label="Previous track"
+              >
+                <SkipBack className="w-[18px] h-[18px] fill-current" />
+              </button>
 
-            <button
-              type="button"
-              onClick={onTogglePlay}
-              disabled={!videoId || !canControl}
-              className="glass-play-ring w-12 h-12 rounded-full text-white flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-default"
-              title={isPlaying ? 'Pause' : 'Play'}
-              aria-label={isPlaying ? 'Pause' : 'Play'}
-            >
-              {isBuffering ? (
-                <Loader2 className="w-5 h-5 animate-spin" />
-              ) : isPlaying ? (
-                <Pause className="w-5 h-5 fill-current" />
-              ) : (
-                <Play className="w-5 h-5 fill-current ml-0.5" />
-              )}
-            </button>
+              <button
+                type="button"
+                onClick={onTogglePlay}
+                disabled={!videoId || !canControl}
+                className="glass-play-ring w-11 h-11 rounded-full text-white flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-default"
+                title={isPlaying ? 'Pause' : 'Play'}
+                aria-label={isPlaying ? 'Pause' : 'Play'}
+              >
+                {isBuffering ? (
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                ) : isPlaying ? (
+                  <Pause className="w-5 h-5 fill-current" />
+                ) : (
+                  <Play className="w-5 h-5 fill-current ml-0.5" />
+                )}
+              </button>
 
-            <button
-              type="button"
-              onClick={onPlayNext}
-              disabled={!canControl || !canGoNext}
-              className="tactile-icon w-9 h-9 rounded-full flex items-center justify-center text-white/85 hover:text-white hover:bg-white/[0.08] cursor-pointer disabled:opacity-25 disabled:hover:bg-transparent"
-              title="Next track"
-              aria-label="Next track"
-            >
-              <SkipForward className="w-[19px] h-[19px] fill-current" />
-            </button>
+              <button
+                type="button"
+                onClick={onPlayNext}
+                disabled={!canControl || !canGoNext}
+                className="tactile-icon w-9 h-9 rounded-full flex items-center justify-center text-[#16222E] hover:bg-[#16222E]/[0.07] cursor-pointer disabled:opacity-25 disabled:hover:bg-transparent"
+                title="Next track"
+                aria-label="Next track"
+              >
+                <SkipForward className="w-[18px] h-[18px] fill-current" />
+              </button>
 
-            <button
-              type="button"
-              onClick={onCycleLoop}
-              disabled={!canControl}
-              className={`tactile-icon relative w-8 h-8 rounded-full flex items-center justify-center cursor-pointer disabled:opacity-30 ${
-                loopMode !== 'off' ? 'text-white' : 'text-[var(--ink-tertiary)] hover:text-white'
-              }`}
-              title={
-                loopMode === 'off'
-                  ? 'Loop: Off'
-                  : loopMode === 'queue'
-                  ? 'Loop: Queue'
-                  : 'Loop: Single track'
-              }
-              aria-label="Cycle repeat mode"
-            >
-              {loopMode === 'track' ? (
-                <Repeat1 className="w-[17px] h-[17px]" />
-              ) : (
-                <Repeat className="w-[16px] h-[16px]" />
-              )}
-              {loopMode !== 'off' && (
-                <span
-                  className="absolute bottom-0.5 w-1 h-1 rounded-full"
-                  style={{
-                    backgroundColor: 'color-mix(in srgb, var(--ambient-primary) 78%, #ffffff)',
-                  }}
-                />
-              )}
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={onCycleLoop}
+                disabled={!canControl}
+                className={`tactile-icon relative w-8 h-8 rounded-full flex items-center justify-center cursor-pointer disabled:opacity-30 ${
+                  loopMode !== 'off' ? 'text-[#16222E]' : 'text-[#6B7F92] hover:text-[#16222E]'
+                }`}
+                title={
+                  loopMode === 'off'
+                    ? 'Loop: Off'
+                    : loopMode === 'queue'
+                    ? 'Loop: Queue'
+                    : 'Loop: Single track'
+                }
+                aria-label="Cycle repeat mode"
+              >
+                {loopMode === 'track' ? (
+                  <Repeat1 className="w-[17px] h-[17px]" />
+                ) : (
+                  <Repeat className="w-[16px] h-[16px]" />
+                )}
+                {loopMode !== 'off' && (
+                  <span className="absolute bottom-0.5 w-1 h-1 rounded-full bg-[#16222E]" />
+                )}
+              </button>
+            </div>
 
-          {/* Right: Cinema Lyrics, Live Room Chat, Side Panel */}
-          <div className="flex items-center justify-end gap-1.5">
-            <button
-              type="button"
-              onClick={onToggleLyrics}
-              className={`tactile-icon relative w-9 h-9 rounded-full flex items-center justify-center cursor-pointer ${
-                showLyrics
-                  ? 'bg-white/14 text-white ring-1 ring-white/20'
-                  : 'text-[var(--ink-secondary)] hover:text-white hover:bg-white/[0.08]'
-              }`}
-              title="Cinema lyrics"
-              aria-label="Toggle cinema lyrics"
-              aria-pressed={showLyrics}
-            >
-              <Mic2 className="w-[17px] h-[17px]" />
-            </button>
+            {/* Right: Cinema Lyrics, Live Room Chat, Side Panel */}
+            <div className="flex items-center justify-end gap-1.5">
+              <button
+                type="button"
+                onClick={onToggleLyrics}
+                className={`tactile-icon relative w-9 h-9 rounded-full flex items-center justify-center cursor-pointer ${
+                  showLyrics
+                    ? 'bg-[#16222E] text-white shadow-xs'
+                    : 'text-[#4A5E70] hover:text-[#16222E] hover:bg-[#16222E]/[0.06]'
+                }`}
+                title="Cinema lyrics"
+                aria-label="Toggle cinema lyrics"
+                aria-pressed={showLyrics}
+              >
+                <Mic2 className="w-[17px] h-[17px]" />
+              </button>
 
-            <button
-              type="button"
-              onClick={onOpenChat}
-              className="relative tactile-icon w-9 h-9 rounded-full flex items-center justify-center text-[var(--ink-secondary)] hover:text-white hover:bg-white/[0.08] cursor-pointer"
-              title="Room chat"
-              aria-label="Open room chat"
-            >
-              <MessageCircle className="w-[17px] h-[17px]" />
-              {unreadChatCount > 0 && (
-                <span
-                  className="absolute top-1 right-1 min-w-[15px] h-[15px] px-1 rounded-full font-mono-num text-[9px] font-semibold text-white flex items-center justify-center ring-2 ring-[#090a10]"
-                  style={{
-                    backgroundColor: 'color-mix(in srgb, var(--ambient-primary) 82%, #ffffff)',
-                  }}
-                >
-                  {unreadChatCount > 9 ? '9+' : unreadChatCount}
-                </span>
-              )}
-            </button>
+              <button
+                type="button"
+                onClick={onOpenChat}
+                className="relative tactile-icon w-9 h-9 rounded-full flex items-center justify-center text-[#4A5E70] hover:text-[#16222E] hover:bg-[#16222E]/[0.06] cursor-pointer"
+                title="Room chat"
+                aria-label="Open room chat"
+              >
+                <MessageCircle className="w-[17px] h-[17px]" />
+                {unreadChatCount > 0 && (
+                  <span className="absolute top-1 right-1 min-w-[15px] h-[15px] px-1 rounded-full font-mono-num text-[9px] font-semibold bg-[#16222E] text-white flex items-center justify-center ring-2 ring-white">
+                    {unreadChatCount > 9 ? '9+' : unreadChatCount}
+                  </span>
+                )}
+              </button>
 
-            <button
-              type="button"
-              onClick={onToggleSidebar}
-              className={`relative tactile-icon w-9 h-9 rounded-full flex items-center justify-center cursor-pointer ${
-                isSidebarOpen
-                  ? 'bg-white/14 text-white ring-1 ring-white/20'
-                  : 'text-[var(--ink-secondary)] hover:text-white hover:bg-white/[0.08]'
-              }`}
-              title={isSidebarOpen ? 'Hide side panel' : 'Open Queue, Chat & Room panel'}
-              aria-label="Toggle side panel"
-            >
-              <PanelRight className="w-[17px] h-[17px]" />
-              {suggestionCount > 0 && !isSidebarOpen && (
-                <span
-                  className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full ring-2 ring-[#0b0c12]"
-                  style={{
-                    backgroundColor: 'color-mix(in srgb, var(--ambient-primary) 85%, #ffffff)',
-                  }}
-                />
-              )}
-            </button>
+              <button
+                type="button"
+                onClick={onToggleSidebar}
+                className={`relative tactile-icon w-9 h-9 rounded-full flex items-center justify-center cursor-pointer ${
+                  isSidebarOpen
+                    ? 'bg-[#16222E]/[0.09] text-[#16222E]'
+                    : 'text-[#4A5E70] hover:text-[#16222E] hover:bg-[#16222E]/[0.06]'
+                }`}
+                title={isSidebarOpen ? 'Hide side panel' : 'Open Queue, Chat and Room panel'}
+                aria-label="Toggle side panel"
+              >
+                <PanelRight className="w-[17px] h-[17px]" />
+                {suggestionCount > 0 && !isSidebarOpen && (
+                  <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#16222E] ring-2 ring-white" />
+                )}
+              </button>
+            </div>
           </div>
         </div>
       </div>
 
       {/* ================================================================
-          MOBILE: FLOATING TOP-BEAM CAPSULE + SCULPTED TRANSPORT + QUICK STRIP
+          MOBILE: FLOATING MILKY-FROSTED CAPSULE + TRANSPORT + QUICK DOCK
           ================================================================ */}
       <div className="flex md:hidden flex-col px-4 pb-[max(0.85rem,env(safe-area-inset-bottom))] pt-1 max-w-[420px] mx-auto w-full gap-3">
-        {/* Mobile Top-Beam Obsidian Glass Capsule */}
+        {/* Mobile Frosted Track Capsule */}
         <div className="glass-capsule rounded-full px-3 py-2 flex items-center gap-2.5 relative">
           {/* Interactive Top-Edge Progress Beam */}
           <div
@@ -579,36 +550,30 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
             className="absolute top-0 -translate-y-1/2 left-6 right-6 h-6 flex items-center touch-none cursor-pointer z-20"
           >
             <div
-              className={`w-full rounded-full bg-white/12 overflow-hidden relative transition-all duration-150 ${
-                isDraggingSeek ? 'h-[4px]' : 'h-[2px]'
+              className={`w-full rounded-full bg-[#16222E]/[0.12] overflow-hidden relative transition-all duration-150 ${
+                isDraggingSeek ? 'h-[4px]' : 'h-[2.5px]'
               }`}
             >
               <div
-                className="absolute inset-y-0 left-0 bg-white/20"
+                className="absolute inset-y-0 left-0 bg-[#16222E]/[0.2]"
                 style={{ width: `${bufferedPct}%` }}
               />
               <div
-                className="absolute inset-y-0 left-0 rounded-full"
-                style={{
-                  width: `${progressPct}%`,
-                  background:
-                    'linear-gradient(90deg, color-mix(in srgb, var(--ambient-primary) 75%, #ffffff) 0%, #ffffff 100%)',
-                  boxShadow:
-                    '0 0 10px color-mix(in srgb, var(--ambient-primary) 75%, #ffffff)',
-                }}
+                className="absolute inset-y-0 left-0 rounded-full bg-[#16222E]"
+                style={{ width: `${progressPct}%` }}
               />
             </div>
             {videoId && canControl && (
               <div
-                className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.9)] pointer-events-none transition-all duration-150 ${
-                  isDraggingSeek ? 'w-3 h-3 opacity-100' : 'w-1.5 h-1.5 opacity-85'
+                className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 rounded-full bg-[#16222E] ring-2 ring-white shadow-sm pointer-events-none transition-all duration-150 ${
+                  isDraggingSeek ? 'w-3 h-3 opacity-100' : 'w-2 h-2 opacity-90'
                 }`}
                 style={{ left: `${progressPct}%` }}
               />
             )}
           </div>
 
-          <div className="w-8 h-8 rounded-lg overflow-hidden bg-white/[0.06] ring-1 ring-white/12 shrink-0">
+          <div className="w-8 h-8 rounded-lg overflow-hidden bg-[#16222E]/[0.07] ring-1 ring-[#16222E]/[0.08] shrink-0">
             {thumbnailUrl ? (
               <img
                 src={thumbnailUrl}
@@ -617,16 +582,16 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
               />
             ) : (
               <div className="w-full h-full flex items-center justify-center">
-                <Disc3 className="w-4 h-4 text-white/30" />
+                <Disc3 className="w-4 h-4 text-[#6B7F92]" />
               </div>
             )}
           </div>
 
           <div className="min-w-0 flex-1">
-            <p className="text-xs font-semibold text-[#f5f6fa] truncate leading-tight">
+            <p className="text-xs font-semibold text-[#16222E] truncate leading-tight">
               {currentTrack ? currentTrack.title : 'Nothing playing'}
             </p>
-            <p className="text-[10.5px] text-[var(--ink-secondary)] truncate mt-0.5">
+            <p className="text-[10.5px] text-[#526577] truncate mt-0.5">
               {currentTrack ? currentTrack.author : 'Tap search to start'}
             </p>
           </div>
@@ -636,31 +601,28 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
           <button
             type="button"
             onClick={() => setShowRemaining((v) => !v)}
-            className="font-mono-num text-[10px] text-white/75 shrink-0 pr-1 cursor-pointer"
+            className="font-mono-num text-[10px] font-medium text-[#4A5E70] shrink-0 pr-1 cursor-pointer flex items-center gap-1"
           >
-            {formatTime(progress)}/{showRemaining && duration > 0 ? `-${formatTime(remainingSec)}` : formatTime(duration)}
+            <span className="text-[#16222E]">{formatTime(progress)}</span>
+            <span className="text-[#6B7F92]">·</span>
+            <span>{showRemaining && duration > 0 ? `-${formatTime(remainingSec)}` : formatTime(duration)}</span>
           </button>
         </div>
 
-        {/* Mobile Sculpted Transport Cluster (matches reference hero play ring) */}
+        {/* Mobile Tactile Transport Cluster */}
         <div className="flex items-center justify-between px-2">
           <button
             type="button"
             onClick={onToggleShuffle}
             disabled={!canControl}
             className={`tactile-icon relative w-10 h-10 rounded-full flex items-center justify-center disabled:opacity-30 ${
-              isShuffle ? 'text-white' : 'text-white/55'
+              isShuffle ? 'text-[#16222E]' : 'text-[#526577]'
             }`}
             aria-label="Shuffle queue"
           >
             <Shuffle className="w-[18px] h-[18px]" />
             {isShuffle && (
-              <span
-                className="absolute bottom-1 w-1 h-1 rounded-full"
-                style={{
-                  backgroundColor: 'color-mix(in srgb, var(--ambient-primary) 78%, #ffffff)',
-                }}
-              />
+              <span className="absolute bottom-1 w-1 h-1 rounded-full bg-[#16222E]" />
             )}
           </button>
 
@@ -668,7 +630,7 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
             type="button"
             onClick={onPlayPrevious}
             disabled={!canControl || !canGoPrevious}
-            className="tactile-icon w-11 h-11 rounded-full flex items-center justify-center text-white/90 disabled:opacity-25"
+            className="tactile-icon w-11 h-11 rounded-full flex items-center justify-center text-[#16222E] disabled:opacity-25"
             aria-label="Previous track"
           >
             <SkipBack className="w-6 h-6 fill-current" />
@@ -678,7 +640,7 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
             type="button"
             onClick={onTogglePlay}
             disabled={!videoId || !canControl}
-            className="glass-play-ring w-15 h-15 rounded-full text-white flex items-center justify-center disabled:opacity-35"
+            className="glass-play-ring w-14 h-14 rounded-full text-white flex items-center justify-center disabled:opacity-35"
             aria-label={isPlaying ? 'Pause' : 'Play'}
           >
             {isBuffering ? (
@@ -694,7 +656,7 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
             type="button"
             onClick={onPlayNext}
             disabled={!canControl || !canGoNext}
-            className="tactile-icon w-11 h-11 rounded-full flex items-center justify-center text-white/90 disabled:opacity-25"
+            className="tactile-icon w-11 h-11 rounded-full flex items-center justify-center text-[#16222E] disabled:opacity-25"
             aria-label="Next track"
           >
             <SkipForward className="w-6 h-6 fill-current" />
@@ -705,7 +667,7 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
             onClick={onCycleLoop}
             disabled={!canControl}
             className={`tactile-icon relative w-10 h-10 rounded-full flex items-center justify-center disabled:opacity-30 ${
-              loopMode !== 'off' ? 'text-white' : 'text-white/55'
+              loopMode !== 'off' ? 'text-[#16222E]' : 'text-[#526577]'
             }`}
             aria-label="Cycle repeat mode"
           >
@@ -715,39 +677,31 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
               <Repeat className="w-[18px] h-[18px]" />
             )}
             {loopMode !== 'off' && (
-              <span
-                className="absolute bottom-1 w-1 h-1 rounded-full"
-                style={{
-                  backgroundColor: 'color-mix(in srgb, var(--ambient-primary) 78%, #ffffff)',
-                }}
-              />
+              <span className="absolute bottom-1 w-1 h-1 rounded-full bg-[#16222E]" />
             )}
           </button>
         </div>
 
-        {/* Floating Liquid-Glass Mobile Bottom Quick Dock */}
+        {/* Floating Milky-Frosted Mobile Bottom Quick Dock */}
         <div className="glass-dock rounded-full px-3 py-1.5 flex items-center justify-between gap-1.5">
           <button
             type="button"
             onClick={onForceResync}
-            className="flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-full hover:bg-white/[0.06] transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-full hover:bg-[#16222E]/[0.05] transition-colors cursor-pointer"
             title="Tap to resync audio"
           >
             <span className="flex items-end gap-[2px] h-2.5" aria-hidden="true">
               <span
-                className={`w-[2px] h-full rounded-full eq-bar ${!isPlaying ? 'eq-paused' : ''}`}
-                style={{ backgroundColor: 'color-mix(in srgb, var(--ambient-primary) 78%, #ffffff)' }}
+                className={`w-[2px] h-full rounded-full bg-[#16222E] eq-bar ${!isPlaying ? 'eq-paused' : ''}`}
               />
               <span
-                className={`w-[2px] h-full rounded-full eq-bar eq-bar-2 ${!isPlaying ? 'eq-paused' : ''}`}
-                style={{ backgroundColor: 'color-mix(in srgb, var(--ambient-primary) 78%, #ffffff)' }}
+                className={`w-[2px] h-full rounded-full bg-[#16222E] eq-bar eq-bar-2 ${!isPlaying ? 'eq-paused' : ''}`}
               />
               <span
-                className={`w-[2px] h-full rounded-full eq-bar eq-bar-3 ${!isPlaying ? 'eq-paused' : ''}`}
-                style={{ backgroundColor: 'color-mix(in srgb, var(--ambient-primary) 78%, #ffffff)' }}
+                className={`w-[2px] h-full rounded-full bg-[#16222E] eq-bar eq-bar-3 ${!isPlaying ? 'eq-paused' : ''}`}
               />
             </span>
-            <span className="font-mono-num text-[10.5px] font-medium text-white/80">
+            <span className="font-mono-num text-[10.5px] font-medium text-[#4A5E70]">
               {mobileSyncText}
             </span>
           </button>
@@ -756,7 +710,7 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
             <button
               type="button"
               onClick={() => onMobileOpenSheet('search')}
-              className="tactile-icon w-9 h-9 rounded-full flex items-center justify-center text-white/75 hover:text-white hover:bg-white/10"
+              className="tactile-icon w-9 h-9 rounded-full flex items-center justify-center text-[#4A5E70] hover:text-[#16222E] hover:bg-[#16222E]/[0.06]"
               aria-label={canControl ? 'Search or import track' : 'Suggest a song or playlist'}
             >
               <Search className="w-[17px] h-[17px]" />
@@ -765,17 +719,12 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
             <button
               type="button"
               onClick={() => onMobileOpenSheet('chat')}
-              className="relative tactile-icon w-9 h-9 rounded-full flex items-center justify-center text-white/75 hover:text-white hover:bg-white/10"
+              className="relative tactile-icon w-9 h-9 rounded-full flex items-center justify-center text-[#4A5E70] hover:text-[#16222E] hover:bg-[#16222E]/[0.06]"
               aria-label="Open room chat"
             >
               <MessageCircle className="w-[17px] h-[17px]" />
               {unreadChatCount > 0 && (
-                <span
-                  className="absolute top-1.5 right-1 min-w-[14px] h-[14px] px-0.5 rounded-full font-mono-num text-[8.5px] font-semibold text-white flex items-center justify-center"
-                  style={{
-                    backgroundColor: 'color-mix(in srgb, var(--ambient-primary) 85%, #ffffff)',
-                  }}
-                >
+                <span className="absolute top-1.5 right-1 min-w-[14px] h-[14px] px-0.5 rounded-full font-mono-num text-[8.5px] font-semibold bg-[#16222E] text-white flex items-center justify-center">
                   {unreadChatCount > 9 ? '9+' : unreadChatCount}
                 </span>
               )}
@@ -785,7 +734,9 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
               type="button"
               onClick={onToggleLyrics}
               className={`tactile-icon w-9 h-9 rounded-full flex items-center justify-center ${
-                showLyrics ? 'bg-white/15 text-white' : 'text-white/75 hover:text-white'
+                showLyrics
+                  ? 'bg-[#16222E] text-white'
+                  : 'text-[#4A5E70] hover:text-[#16222E] hover:bg-[#16222E]/[0.06]'
               }`}
               aria-label="Toggle cinema lyrics"
             >
@@ -795,22 +746,17 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
             <button
               type="button"
               onClick={() => onMobileOpenSheet('queue')}
-              className="relative tactile-icon h-9 px-2.5 rounded-full flex items-center gap-1 text-white/85 hover:text-white hover:bg-white/10"
+              className="relative tactile-icon h-9 px-2.5 rounded-full flex items-center gap-1 text-[#16222E] hover:bg-[#16222E]/[0.06]"
               aria-label="Open queue and requests"
             >
               <ListMusic className="w-[17px] h-[17px]" />
               {(queueCount > 0 || suggestionCount > 0) && (
-                <span className="font-mono-num text-[11px] text-white/85">
+                <span className="font-mono-num text-[11px] font-medium text-[#16222E]">
                   {queueCount + suggestionCount}
                 </span>
               )}
               {suggestionCount > 0 && (
-                <span
-                  className="absolute top-1.5 right-1 w-1.5 h-1.5 rounded-full"
-                  style={{
-                    backgroundColor: 'color-mix(in srgb, var(--ambient-primary) 85%, #ffffff)',
-                  }}
-                />
+                <span className="absolute top-1.5 right-1 w-1.5 h-1.5 rounded-full bg-[#16222E]" />
               )}
             </button>
           </div>

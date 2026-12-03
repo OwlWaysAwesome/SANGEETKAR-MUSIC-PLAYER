@@ -13,7 +13,7 @@ import Sidebar, { type QueueSubView, type SidebarTab } from './room/Sidebar';
 import GuestNameModal from './GuestNameModal';
 
 const RECENT_ROOMS_KEY = 'sangeetkar_recent_rooms';
-const DEFAULT_PALETTE = { primary: '#7c6bf0', secondary: '#3b6ef5', tertiary: '#c056d8' };
+const DEFAULT_PALETTE = { primary: '#aec7d8', secondary: '#d8e5ee', tertiary: '#9db7ca' };
 
 function recordRecentRoom(roomId: string) {
   try {
@@ -28,8 +28,8 @@ function recordRecentRoom(roomId: string) {
 }
 
 /**
- * Derives a vivid, contrast-safe three-stop harmonic ambient palette from raw RGB.
- * Ensures every album cover projects a lush, living chromatic aurora across the room.
+ * Derives an ultra-low-saturation, high-luminance misty daylight pastel palette from raw RGB.
+ * Keeps the room calm, breathable, and easy on the eyes while subtly echoing the active album art.
  */
 function buildAmbientPalette(
   r: number,
@@ -43,7 +43,7 @@ function buildAmbientPalette(
   const min = Math.min(rn, gn, bn);
   const delta = max - min;
 
-  let h = 250;
+  let h = 205;
   if (delta > 0.01) {
     if (max === rn) h = ((gn - bn) / delta + (gn < bn ? 6 : 0)) * 60;
     else if (max === gn) h = ((bn - rn) / delta + 2) * 60;
@@ -53,22 +53,22 @@ function buildAmbientPalette(
   const lRaw = (max + min) / 2;
   const sRaw = delta === 0 ? 0 : delta / (1 - Math.abs(2 * lRaw - 1));
 
-  // If artwork is nearly monochrome, fall back to a cool silver-slate midnight glow
+  // If artwork is nearly monochrome, fall back to cool mineral daylight mist
   if (sRaw < 0.06) {
-    return { primary: '#7884b8', secondary: '#3d4c7a', tertiary: '#5a6ea8' };
+    return { primary: '#b4cad9', secondary: '#d7e4ed', tertiary: '#a0b9cb' };
   }
 
-  const s = Math.round(Math.min(86, Math.max(56, sRaw * 114)));
-  const l = Math.round(Math.min(60, Math.max(45, lRaw * 100)));
-  const h2 = Math.round((h + 36) % 360);
-  const h3 = Math.round((h + 324) % 360);
-  const l2 = Math.max(38, l - 8);
-  const l3 = Math.min(62, l + 4);
+  const s = Math.round(Math.min(34, Math.max(20, sRaw * 40)));
+  const l = Math.round(Math.min(82, Math.max(72, 74 + lRaw * 8)));
+  const h2 = Math.round((h + 26) % 360);
+  const h3 = Math.round((h + 334) % 360);
+  const l2 = Math.min(86, l + 4);
+  const l3 = Math.max(68, l - 4);
 
   return {
     primary: `hsl(${Math.round(h)} ${s}% ${l}%)`,
-    secondary: `hsl(${h2} ${Math.max(48, s - 6)}% ${l2}%)`,
-    tertiary: `hsl(${h3} ${Math.max(46, s - 10)}% ${l3}%)`,
+    secondary: `hsl(${h2} ${Math.max(18, s - 4)}% ${l2}%)`,
+    tertiary: `hsl(${h3} ${Math.max(18, s - 6)}% ${l3}%)`,
   };
 }
 
@@ -82,11 +82,9 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
   const {
     identity,
     needsNickname,
-    discordAuthEnabled,
     directStreamAvailable,
     serverStatus,
     setGuestNickname,
-    loginWithDiscord,
   } = useAuth();
 
   const [isSidebarOpen, setIsSidebarOpen] = useState(() =>
@@ -305,7 +303,7 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
 
   const handleCopyInvite = useCallback(() => {
     navigator.clipboard.writeText(window.location.href);
-    showToast('Room invite link copied — send it to friends!', 'success', 2600);
+    showToast('Room invite link copied. Send it to friends!', 'success', 2600);
   }, [showToast]);
 
   const handleLeaveOrDelete = () => {
@@ -347,7 +345,7 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
 
   return (
     <div
-      className="ambient-theme-root h-[100dvh] w-full flex flex-col bg-[#07070b] relative overflow-hidden"
+      className="ambient-theme-root h-[100dvh] w-full flex flex-col bg-[#c6d8e4] text-[#16222E] relative overflow-hidden"
       style={
         {
           '--ambient-primary': activePalette.primary,
@@ -356,7 +354,7 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
         } as React.CSSProperties
       }
     >
-      {/* Living Multi-Layered Animated Chromatic Ambient Atmosphere */}
+      {/* Serene Misty Daylight Atmosphere with Ultra-Soft Album-Art Tinting */}
       <div className="ambient-stage" aria-hidden="true">
         <div ref={ambientVeilRef} className="ambient-parallax-layer">
           {veilLayers.map((layerUrl, idx) => (
@@ -384,6 +382,7 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
           </div>
         </div>
         <div className="ambient-vignette" />
+        <div className="mist-grain" />
       </div>
 
       {/* Hidden audio engines managed exclusively by useRoomSync */}
@@ -394,7 +393,7 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
         className="fixed bottom-0 right-0 w-px h-px opacity-[0.01] pointer-events-none overflow-hidden"
       />
 
-      {/* Top Navigation & Desktop Liquid-Glass Command Search */}
+      {/* Top Navigation & Desktop Frosted Command Search */}
       <TopBar
         roomId={roomId}
         isHost={sync.isHost}
@@ -436,14 +435,14 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
 
       {/* Free-tier server wake-up pill (only visible while backend cold-starts) */}
       {serverStatus === 'waking' && !sync.clockStats.connected && (
-        <div className="relative z-30 mt-1 mx-auto px-4 py-1.5 rounded-full glass-pill text-xs text-amber-200/95 flex items-center gap-2 shrink-0">
-          <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
-          <span>Waking up audio server — usually takes 20–30s on first visit…</span>
+        <div className="relative z-30 mt-1 mx-auto max-w-[calc(100%-2rem)] px-3.5 py-1.5 rounded-full frosted-anchor text-[11.5px] sm:text-xs font-medium text-[#7A5410] flex items-center gap-2 shrink-0">
+          <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse shrink-0" />
+          <span className="truncate">Waking audio server (20 to 30s on first visit)…</span>
         </div>
       )}
 
-      {/* Middle Workspace: Centered Stage + Capsule Column + Floating Full-Height Glass Sidebar */}
-      <div className="flex-1 min-h-0 w-full flex md:px-6 md:pb-3.5 md:pt-0.5 md:gap-5 overflow-hidden">
+      {/* Middle Workspace: Centered Stage + Playback Dock + Floating Airy Glass Sidebar */}
+      <div className="flex-1 min-h-0 w-full flex md:px-6 md:pb-4 md:pt-1 md:gap-5 overflow-hidden">
         <main className="relative z-20 flex-1 min-w-0 h-full flex flex-col">
           <PlayerStage
             currentTrack={sync.currentTrack}
@@ -488,7 +487,7 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
             onToast={showToast}
           />
 
-          {/* Floating Top-Beam Glass Capsule & Sculpted Transport (razor-aligned with 3D deck!) */}
+          {/* Floating Milky-Frosted Playback Dock */}
           <PlaybackBar
             currentTrack={sync.currentTrack}
             videoId={sync.videoId}
@@ -542,7 +541,6 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
           canControl={sync.canControl}
           allowGuestControl={sync.allowGuestControl}
           identity={identity}
-          discordAuthEnabled={discordAuthEnabled}
           currentTrack={sync.currentTrack}
           isPlaying={sync.isPlaying}
           progress={sync.progress}
@@ -572,7 +570,6 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
           onKickUser={sync.kickUser}
           onBanUser={sync.banUser}
           onTransferHost={sync.transferHost}
-          onLoginDiscord={() => loginWithDiscord(`/room/${roomId}`)}
           onCopyInvite={handleCopyInvite}
           onSeek={sync.seekTo}
           onToggleStageLyrics={() => setShowLyrics((v) => !v)}
@@ -585,30 +582,23 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
       {needsNickname && (
         <GuestNameModal
           title="Pick a nickname to join"
-          subtitle={`Joining room ${roomId.toUpperCase()} — saved on this device for future jams.`}
+          subtitle={`Joining room ${roomId.toUpperCase()}. Saved on this device for future sessions.`}
           submitLabel="Join Room"
-          discordAuthEnabled={discordAuthEnabled}
           onSubmit={(nickname, color) => {
             setGuestNickname(nickname, color);
           }}
-          onDiscordLogin={() => loginWithDiscord(`/room/${roomId}`)}
         />
       )}
 
-      {/* Optional Profile / Nickname Editor Modal */}
+      {/* Optional Profile & Nickname Editor Modal */}
       {showProfileModal && identity && (
         <GuestNameModal
           initialName={identity.username}
           initialColor={identity.avatarColor}
-          title="Edit your display name"
-          subtitle={
-            identity.isDiscord
-              ? 'Signed in with Discord. You can still update your guest color.'
-              : 'Updates live for everyone in the room.'
-          }
+          title="Update your nickname"
+          subtitle="Updates live for everyone in the room."
           submitLabel="Save"
           allowClose
-          discordAuthEnabled={discordAuthEnabled && !identity.isDiscord}
           onClose={() => setShowProfileModal(false)}
           onSubmit={(nickname, color) => {
             setGuestNickname(nickname, color);
@@ -616,7 +606,6 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
             setShowProfileModal(false);
             showToast('Profile updated', 'success', 2000);
           }}
-          onDiscordLogin={() => loginWithDiscord(`/room/${roomId}`)}
         />
       )}
     </div>

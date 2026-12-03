@@ -5,44 +5,20 @@ interface BrandMarkProps {
 }
 
 /**
- * Pure geometric acoustic-wave emblem for Sangeetkar.
+ * Pure geometric acoustic-wave emblem for Sangeetkar in crisp ink-slate.
  */
-const BrandMark: React.FC<BrandMarkProps> = ({ className = 'w-7 h-7' }) => (
+const BrandMark: React.FC<BrandMarkProps> = ({ className = 'w-6 h-5' }) => (
   <svg
-    viewBox="0 0 32 32"
+    viewBox="0 0 24 20"
     fill="none"
     xmlns="http://www.w3.org/2000/svg"
     className={className}
     aria-hidden="true"
   >
-    <rect
-      x="1"
-      y="1"
-      width="30"
-      height="30"
-      rx="9"
-      fill="color-mix(in srgb, var(--ambient-primary, #7c6bf0) 20%, rgba(16, 18, 30, 0.85))"
-      stroke="rgba(255,255,255,0.18)"
-      strokeWidth="1"
-    />
-    <rect x="8.5" y="13" width="2.4" height="6" rx="1.2" fill="rgba(245,246,250,0.85)" />
-    <rect
-      x="13"
-      y="8.5"
-      width="2.4"
-      height="15"
-      rx="1.2"
-      fill="color-mix(in srgb, var(--ambient-primary, #7c6bf0) 65%, #ffffff)"
-    />
-    <rect x="17.5" y="11" width="2.4" height="10" rx="1.2" fill="#f5f6fa" />
-    <rect
-      x="22"
-      y="14"
-      width="2.4"
-      height="4"
-      rx="1.2"
-      fill="color-mix(in srgb, var(--ambient-primary, #7c6bf0) 55%, #ffffff)"
-    />
+    <rect x="2" y="6" width="2.4" height="8" rx="1.2" fill="currentColor" opacity="0.65" />
+    <rect x="7.5" y="2" width="2.4" height="16" rx="1.2" fill="currentColor" />
+    <rect x="13" y="4" width="2.4" height="12" rx="1.2" fill="currentColor" opacity="0.88" />
+    <rect x="18.5" y="7" width="2.4" height="6" rx="1.2" fill="currentColor" opacity="0.58" />
   </svg>
 );
 

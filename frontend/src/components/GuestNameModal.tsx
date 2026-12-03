@@ -18,14 +18,12 @@ interface GuestNameModalProps {
 const GuestNameModal: React.FC<GuestNameModalProps> = ({
   initialName = '',
   initialColor = AVATAR_PALETTE[0],
-  title = 'What should friends call you?',
-  subtitle = 'Saved on this device so you never have to type it again.',
-  submitLabel = 'Continue',
-  discordAuthEnabled = false,
+  title = 'Update your nickname',
+  subtitle = 'Saved locally so friends always recognize you.',
+  submitLabel = 'Save',
   allowClose = false,
   onClose,
   onSubmit,
-  onDiscordLogin,
 }) => {
   const [name, setName] = useState(initialName);
   const [color, setColor] = useState(initialColor);
@@ -49,7 +47,7 @@ const GuestNameModal: React.FC<GuestNameModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/70 backdrop-blur-xl"
+      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-[#142230]/[0.18] backdrop-blur-[12px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="guest-modal-title"
@@ -57,40 +55,51 @@ const GuestNameModal: React.FC<GuestNameModalProps> = ({
         if (allowClose && onClose && e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="modal-enter relative w-full max-w-[410px] glass-popover rounded-[26px] p-6 sm:p-7">
+      <div
+        className="modal-enter relative w-full max-w-[420px] rounded-[28px] p-6 sm:p-7"
+        style={{
+          background:
+            'linear-gradient(166deg, rgba(255, 255, 255, 0.84) 0%, rgba(246, 250, 253, 0.76) 100%)',
+          backdropFilter: 'blur(32px) saturate(140%)',
+          WebkitBackdropFilter: 'blur(32px) saturate(140%)',
+          border: '1px solid rgba(255, 255, 255, 0.86)',
+          boxShadow:
+            'inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 24px 60px rgba(22, 34, 46, 0.14)',
+        }}
+      >
         {allowClose && onClose && (
           <button
             type="button"
             onClick={onClose}
-            className="tactile-icon absolute top-4 right-4 w-8 h-8 rounded-full flex items-center justify-center text-white/55 hover:text-white hover:bg-white/10"
+            className="tactile-icon absolute top-4 right-4 w-8 h-8 rounded-full bg-white/55 hover:bg-white/85 border border-white/75 flex items-center justify-center text-[#526577] hover:text-[#16222E] cursor-pointer shadow-[0_4px_12px_rgba(22,34,46,0.06)]"
             aria-label="Close modal"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" strokeWidth={1.9} />
           </button>
         )}
 
         <div className="flex items-center gap-4 mb-6">
           <div
-            className="w-13 h-13 rounded-full flex items-center justify-center text-sm font-semibold text-white shrink-0 ring-1 ring-white/25 transition-all duration-300"
+            className="w-13 h-13 rounded-full flex items-center justify-center text-sm font-semibold text-white shrink-0 ring-2 ring-white/85 transition-all duration-300"
             style={{
-              backgroundColor: color,
-              boxShadow: `0 12px 28px -6px ${color}99, inset 0 1px 0 rgba(255,255,255,0.35)`,
+              background: `linear-gradient(135deg, color-mix(in srgb, ${color} 82%, #ffffff) 0%, ${color} 60%, color-mix(in srgb, ${color} 78%, #16222E) 100%)`,
+              boxShadow: `0 10px 24px -6px color-mix(in srgb, ${color} 45%, transparent), inset 0 1px 1px rgba(255,255,255,0.45)`,
             }}
           >
             {initials}
           </div>
-          <div className="min-w-0 pr-5">
+          <div className="min-w-0 pr-6">
             <h2
               id="guest-modal-title"
-              className="text-lg font-semibold tracking-[-0.02em] text-[#f5f6fa] leading-snug"
+              className="text-[18px] font-semibold tracking-[-0.02em] text-[#16222E] leading-snug"
             >
               {title}
             </h2>
-            <p className="text-xs text-[var(--ink-secondary)] mt-1 leading-relaxed">{subtitle}</p>
+            <p className="text-[12.5px] text-[#526577] mt-1 leading-relaxed">{subtitle}</p>
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+        <form onSubmit={handleSubmit} className="flex flex-col gap-5">
           <div>
             <label htmlFor="guest-nickname-input" className="sr-only">
               Nickname
@@ -103,12 +112,12 @@ const GuestNameModal: React.FC<GuestNameModalProps> = ({
               maxLength={28}
               autoFocus
               placeholder="e.g. Aarav, Maya, LateNight"
-              className="glass-input w-full rounded-2xl px-4 py-3 text-sm text-[#f5f6fa] placeholder:text-white/40 focus:outline-none focus-visible:outline-none"
+              className="glass-input w-full rounded-2xl px-4 py-3 text-[14px] font-medium text-[#16222E] placeholder:text-[#788B9D] focus:outline-none focus-visible:outline-none"
             />
           </div>
 
-          <div className="flex items-center justify-between gap-2 px-1">
-            <span className="text-xs text-[var(--ink-secondary)]">Avatar tint</span>
+          <div className="flex items-center justify-between gap-2 px-0.5">
+            <span className="text-[12.5px] font-medium text-[#526577]">Avatar tint</span>
             <div className="flex items-center gap-2">
               {AVATAR_PALETTE.map((swatch) => {
                 const selected = color === swatch;
@@ -121,8 +130,8 @@ const GuestNameModal: React.FC<GuestNameModalProps> = ({
                     aria-pressed={selected}
                     className={`w-5 h-5 rounded-full transition-all duration-200 cursor-pointer ${
                       selected
-                        ? 'scale-115 ring-2 ring-white ring-offset-2 ring-offset-[#10121e]'
-                        : 'opacity-70 hover:opacity-100 hover:scale-105'
+                        ? 'scale-115 ring-2 ring-[#16222E] ring-offset-2 ring-offset-white/90 shadow-sm'
+                        : 'opacity-78 hover:opacity-100 hover:scale-105'
                     }`}
                     style={{ backgroundColor: swatch }}
                   />
@@ -134,32 +143,12 @@ const GuestNameModal: React.FC<GuestNameModalProps> = ({
           <button
             type="submit"
             disabled={!name.trim()}
-            className="glass-cta w-full mt-1 py-3 px-4 rounded-2xl font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-35 disabled:shadow-none disabled:cursor-not-allowed"
+            className="glass-cta w-full mt-1 py-3 px-5 rounded-full font-semibold text-[14px] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-35 disabled:shadow-none disabled:cursor-not-allowed"
           >
             <span>{submitLabel}</span>
-            <ArrowRight className="w-4 h-4" />
+            <ArrowRight className="w-4 h-4" strokeWidth={2} />
           </button>
         </form>
-
-        {discordAuthEnabled && onDiscordLogin && (
-          <>
-            <div className="flex items-center gap-3 my-4">
-              <div className="h-px bg-white/10 flex-1" />
-              <span className="text-[11px] text-[var(--ink-tertiary)]">optional</span>
-              <div className="h-px bg-white/10 flex-1" />
-            </div>
-            <button
-              type="button"
-              onClick={onDiscordLogin}
-              className="glass-pill w-full py-2.5 px-4 rounded-2xl text-xs font-medium text-white/85 hover:text-white flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" className="text-[#8b96ff]" aria-hidden="true">
-                <path d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z" />
-              </svg>
-              Sign in with Discord (saves playlists)
-            </button>
-          </>
-        )}
       </div>
     </div>
   );
