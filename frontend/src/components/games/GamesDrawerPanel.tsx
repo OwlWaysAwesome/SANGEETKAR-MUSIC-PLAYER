@@ -76,21 +76,6 @@ const DIFFICULTY_PRESETS: {
   },
 ];
 
-function inferDifficulty(
-  answerMode: GtsAnswerMode,
-  guessTarget: GtsGuessTarget
-): GtsDifficulty {
-  if (answerMode === 'multiple_choice' && guessTarget === 'title') return 'easy';
-  if (
-    answerMode === 'multiple_choice' &&
-    (guessTarget === 'mixed' || guessTarget === 'both')
-  ) {
-    return 'medium';
-  }
-  if (answerMode === 'manual' && guessTarget === 'both') return 'hard';
-  return 'custom';
-}
-
 const GamesDrawerPanel: React.FC<GamesDrawerPanelProps> = ({
   gameState,
   leaderboard,
@@ -105,33 +90,12 @@ const GamesDrawerPanel: React.FC<GamesDrawerPanelProps> = ({
   const [gtsExpanded, setGtsExpanded] = useState(false);
   const [selectedPool, setSelectedPool] = useState<GtsPoolId>('global-hits');
   const [selectedRounds, setSelectedRounds] = useState<number>(10);
-  const [answerMode, setAnswerMode] = useState<GtsAnswerMode>('multiple_choice');
-  const [guessTarget, setGuessTarget] = useState<GtsGuessTarget>('mixed');
+  const [selectedDifficulty, setSelectedDifficulty] =
+    useState<Exclude<GtsDifficulty, 'custom'>>('medium');
   const [customUrl, setCustomUrl] = useState('');
 
-  const activeDifficulty = inferDifficulty(answerMode, guessTarget);
-
-  const handleSelectDifficulty = (preset: (typeof DIFFICULTY_PRESETS)[number]) => {
-    setAnswerMode(preset.answerMode);
-    setGuessTarget(preset.guessTarget);
-  };
-
-  const handleSelectAnswerMode = (mode: GtsAnswerMode) => {
-    setAnswerMode(mode);
-    if (mode === 'multiple_choice' && guessTarget === 'both') {
-      setGuessTarget('mixed');
-    } else if (mode === 'manual' && guessTarget === 'mixed') {
-      setGuessTarget('both');
-    }
-  };
-
-  const handleSelectTarget = (target: 'title' | 'artist' | 'both') => {
-    if (target === 'both') {
-      setGuessTarget(answerMode === 'multiple_choice' ? 'mixed' : 'both');
-    } else {
-      setGuessTarget(target);
-    }
-  };
+  const activePreset =
+    DIFFICULTY_PRESETS.find((p) => p.id === selectedDifficulty) || DIFFICULTY_PRESETS[1];
 
   const handleLaunchGts = (e: React.FormEvent) => {
     e.preventDefault();
@@ -140,9 +104,9 @@ const GamesDrawerPanel: React.FC<GamesDrawerPanelProps> = ({
     onStartGuessTheSong({
       poolId: selectedPool,
       rounds: selectedRounds,
-      difficulty: activeDifficulty,
-      answerMode,
-      guessTarget,
+      difficulty: activePreset.id,
+      answerMode: activePreset.answerMode,
+      guessTarget: activePreset.guessTarget,
       customPlaylistUrl: customUrl.trim() || undefined,
     });
   };
@@ -559,13 +523,6 @@ const GamesDrawerPanel: React.FC<GamesDrawerPanelProps> = ({
   // ============================================================================
   // GAMES LOBBY VIEW (Two Dark Frosted Launch Cards + Compact Leaderboard)
   // ============================================================================
-  const normalizedTargetTab: 'title' | 'artist' | 'both' =
-    guessTarget === 'title'
-      ? 'title'
-      : guessTarget === 'artist'
-      ? 'artist'
-      : 'both';
-
   return (
     <div className="px-3 pb-4 flex flex-col gap-3">
       {!canControl && (
@@ -614,7 +571,7 @@ const GamesDrawerPanel: React.FC<GamesDrawerPanelProps> = ({
               Guess the Song
             </h3>
             <p className="text-[11.5px] text-[#F5F7FA]/58 mt-0.5 leading-relaxed">
-              Pick Easy, Medium, or Hard with multiple choice or manual typing. Pauses and restores your queue cleanly.
+              Choose Easy, Medium, or Hard and race on synchronized 25s clips. Pauses and restores your queue cleanly.
             </p>
           </div>
         </div>
@@ -633,20 +590,15 @@ const GamesDrawerPanel: React.FC<GamesDrawerPanelProps> = ({
           <form onSubmit={handleLaunchGts} className="flex flex-col gap-3 pt-1 border-t border-white/[0.08]">
             {/* Difficulty Preset Selector */}
             <div className="flex flex-col gap-1.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-medium text-[#F5F7FA]/58">Difficulty</span>
-                {activeDifficulty === 'custom' && (
-                  <span className="text-[10px] font-medium text-[#8FA3B8]">Custom mix</span>
-                )}
-              </div>
+              <span className="text-[11px] font-medium text-[#F5F7FA]/58">Difficulty</span>
               <div className="grid grid-cols-3 gap-1.5">
                 {DIFFICULTY_PRESETS.map((preset) => (
                   <button
                     key={preset.id}
                     type="button"
-                    onClick={() => handleSelectDifficulty(preset)}
+                    onClick={() => setSelectedDifficulty(preset.id)}
                     className={`py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
-                      activeDifficulty === preset.id
+                      selectedDifficulty === preset.id
                         ? 'bg-white/[0.14] border-white/[0.24] text-[#F5F7FA]'
                         : 'bg-white/[0.035] border-white/[0.08] text-[#F5F7FA]/60 hover:text-[#F5F7FA]'
                     }`}
@@ -656,76 +608,8 @@ const GamesDrawerPanel: React.FC<GamesDrawerPanelProps> = ({
                 ))}
               </div>
               <p className="text-[10.5px] text-[#F5F7FA]/48 leading-snug">
-                {activeDifficulty === 'easy'
-                  ? 'Multiple choice · Song titles only'
-                  : activeDifficulty === 'medium'
-                  ? 'Multiple choice · Mixed song titles and artists'
-                  : activeDifficulty === 'hard'
-                  ? 'Type manually · Artist and song with speed bonuses'
-                  : `${answerMode === 'multiple_choice' ? 'Multiple choice' : 'Type manually'} · ${
-                      normalizedTargetTab === 'title'
-                        ? 'Songs only'
-                        : normalizedTargetTab === 'artist'
-                        ? 'Artists only'
-                        : 'Both'
-                    }`}
+                {activePreset.hint}
               </p>
-            </div>
-
-            {/* Answer Style Toggle (Multiple Choice vs Type Manually) */}
-            <div className="flex flex-col gap-1.5">
-              <span className="text-[11px] font-medium text-[#F5F7FA]/58">Answer Style</span>
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => handleSelectAnswerMode('multiple_choice')}
-                  className={`py-1.5 px-2 rounded-xl text-[11px] font-medium border transition-colors cursor-pointer ${
-                    answerMode === 'multiple_choice'
-                      ? 'bg-white/[0.14] border-white/[0.24] text-[#F5F7FA]'
-                      : 'bg-white/[0.035] border-white/[0.08] text-[#F5F7FA]/60 hover:text-[#F5F7FA]'
-                  }`}
-                >
-                  Multiple Choice
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSelectAnswerMode('manual')}
-                  className={`py-1.5 px-2 rounded-xl text-[11px] font-medium border transition-colors cursor-pointer ${
-                    answerMode === 'manual'
-                      ? 'bg-white/[0.14] border-white/[0.24] text-[#F5F7FA]'
-                      : 'bg-white/[0.035] border-white/[0.08] text-[#F5F7FA]/60 hover:text-[#F5F7FA]'
-                  }`}
-                >
-                  Type Manually
-                </button>
-              </div>
-            </div>
-
-            {/* What to Guess Selector (Songs Only, Artists Only, Both) */}
-            <div className="flex flex-col gap-1.5">
-              <span className="text-[11px] font-medium text-[#F5F7FA]/58">What to Guess</span>
-              <div className="grid grid-cols-3 gap-1.5">
-                {(
-                  [
-                    { id: 'title', label: 'Songs' },
-                    { id: 'artist', label: 'Artists' },
-                    { id: 'both', label: 'Both' },
-                  ] as const
-                ).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleSelectTarget(item.id)}
-                    className={`py-1.5 rounded-xl text-[11px] font-medium border transition-colors cursor-pointer ${
-                      normalizedTargetTab === item.id
-                        ? 'bg-white/[0.14] border-white/[0.24] text-[#F5F7FA]'
-                        : 'bg-white/[0.035] border-white/[0.08] text-[#F5F7FA]/60 hover:text-[#F5F7FA]'
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
             </div>
 
             {/* Round Count Picker */}
