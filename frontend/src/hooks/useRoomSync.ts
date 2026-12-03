@@ -35,6 +35,7 @@ interface UseRoomSyncOptions {
   roomId: string;
   identity: ActiveIdentity | null;
   directStreamAvailable: boolean;
+  maskMediaMetadata?: boolean;
   onForceDisconnect: (reason: string) => void;
   onToast: (message: string, type?: 'success' | 'error' | 'info' | 'warning', duration?: number, avatar?: string) => void;
 }
@@ -43,6 +44,7 @@ export function useRoomSync({
   roomId,
   identity,
   directStreamAvailable,
+  maskMediaMetadata = false,
   onForceDisconnect,
   onToast,
 }: UseRoomSyncOptions) {
@@ -1361,6 +1363,19 @@ export function useRoomSync({
 
   // Sync OS lock-screen / MediaSession metadata & hardware keys (play/pause/prev/next/seekto)
   useEffect(() => {
+    if (maskMediaMetadata) {
+      document.title = 'Guess the Song · Sangeetkar';
+      if ('mediaSession' in navigator) {
+        try {
+          navigator.mediaSession.metadata = null;
+          navigator.mediaSession.playbackState = 'none';
+        } catch {
+          // ignore
+        }
+      }
+      return;
+    }
+
     if (currentTrack) {
       document.title = `${currentTrack.title} · Sangeetkar`;
       if ('mediaSession' in navigator) {
@@ -1393,7 +1408,7 @@ export function useRoomSync({
     } else {
       document.title = `Room ${roomId.toUpperCase()} · Sangeetkar`;
     }
-  }, [currentTrack, roomId, togglePlay, playPrevious, playNext, seekTo]);
+  }, [maskMediaMetadata, currentTrack, roomId, togglePlay, playPrevious, playNext, seekTo]);
 
   return {
     audioRef,

@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import {
   Disc3,
+  Gamepad2,
   ListMusic,
   Loader2,
   MessageCircle,
@@ -38,6 +39,11 @@ interface PlaybackBarProps {
   queueCount: number;
   suggestionCount: number;
   unreadChatCount: number;
+  hasActiveGame?: boolean;
+  isMysteryAudioActive?: boolean;
+  mysteryAudioPlaying?: boolean;
+  mysteryTitle?: string;
+  mysteryRoundLabel?: string;
   clockStats: ClockStats;
   canGoPrevious: boolean;
   canGoNext: boolean;
@@ -54,7 +60,7 @@ interface PlaybackBarProps {
   onVolumeChange: (val: number) => void;
   onToggleMute: () => void;
   onForceResync: () => void;
-  onMobileOpenSheet: (mode: 'search' | 'queue' | 'chat' | 'people') => void;
+  onMobileOpenSheet: (mode: 'search' | 'queue' | 'chat' | 'people' | 'games') => void;
 }
 
 export function formatTime(seconds: number): string {
@@ -99,6 +105,11 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
   queueCount,
   suggestionCount,
   unreadChatCount,
+  hasActiveGame = false,
+  isMysteryAudioActive = false,
+  mysteryAudioPlaying = false,
+  mysteryTitle = 'Mystery Track Playing',
+  mysteryRoundLabel = '',
   clockStats,
   canGoPrevious,
   canGoNext,
@@ -200,29 +211,32 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
     ? `${clockStats.rttMs}ms`
     : 'Synced';
 
-  const renderWaveform = (compact = false) => (
-    <div
-      className="flex items-center gap-[2.5px] shrink-0"
-      style={{ height: compact ? 18 : 22 }}
-      aria-hidden="true"
-    >
-      {WAVE_BARS.map((bar, idx) => (
-        <span
-          key={idx}
-          className={`w-[2px] rounded-full wave-bar ${!isPlaying ? 'wave-bar-paused' : ''}`}
-          style={{
-            height: `${compact ? Math.round(bar.h * 0.78) : bar.h}px`,
-            animationDelay: bar.delay,
-            animationDuration: bar.dur,
-            backgroundColor:
-              idx >= 3 && idx <= 5
-                ? 'rgba(245, 247, 250, 0.84)'
-                : 'rgba(245, 247, 250, 0.34)',
-          }}
-        />
-      ))}
-    </div>
-  );
+  const renderWaveform = (compact = false, playingOverride?: boolean) => {
+    const activeWave = playingOverride !== undefined ? playingOverride : isPlaying;
+    return (
+      <div
+        className="flex items-center gap-[2.5px] shrink-0"
+        style={{ height: compact ? 18 : 22 }}
+        aria-hidden="true"
+      >
+        {WAVE_BARS.map((bar, idx) => (
+          <span
+            key={idx}
+            className={`w-[2px] rounded-full wave-bar ${!activeWave ? 'wave-bar-paused' : ''}`}
+            style={{
+              height: `${compact ? Math.round(bar.h * 0.78) : bar.h}px`,
+              animationDelay: bar.delay,
+              animationDuration: bar.dur,
+              backgroundColor:
+                idx >= 3 && idx <= 5
+                  ? 'rgba(245, 247, 250, 0.84)'
+                  : 'rgba(245, 247, 250, 0.34)',
+            }}
+          />
+        ))}
+      </div>
+    );
+  };
 
   return (
     <footer className="relative z-20 w-full shrink-0">
@@ -230,6 +244,88 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
           DESKTOP: FLOATING DARK SATIN FROSTED PLAYBACK DOCK
           ================================================================ */}
       <div className="hidden md:flex flex-col items-center px-3 pb-1 pt-1.5">
+        {isMysteryAudioActive ? (
+          <div className="w-full max-w-[820px] frosted-anchor rounded-[26px] px-5 py-3 flex items-center justify-between gap-4">
+            {/* Left: Volume slider so listeners can adjust clip loudness freely */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={onToggleMute}
+                className="tactile-icon w-8 h-8 rounded-full flex items-center justify-center text-[#F5F7FA]/65 hover:text-[#F5F7FA] hover:bg-white/[0.07] cursor-pointer"
+                title={isMuted ? 'Unmute' : 'Mute'}
+                aria-label={isMuted ? 'Unmute' : 'Mute'}
+              >
+                {renderVolumeIcon()}
+              </button>
+
+              <div
+                ref={volumeRailRef}
+                role="slider"
+                tabIndex={0}
+                aria-label="Volume"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={effectiveVolume}
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  setIsDraggingVolume(true);
+                  updateVolumeFromClientX(e.clientX);
+                }}
+                onPointerMove={(e) => {
+                  if (isDraggingVolume) updateVolumeFromClientX(e.clientX);
+                }}
+                onPointerUp={() => setIsDraggingVolume(false)}
+                onPointerCancel={() => setIsDraggingVolume(false)}
+                className="relative w-24 h-6 flex items-center group cursor-pointer touch-none"
+              >
+                <div
+                  className={`w-full rounded-full bg-white/[0.12] overflow-hidden transition-all duration-150 ${
+                    isDraggingVolume ? 'h-[6px]' : 'h-[4px] group-hover:h-[5px]'
+                  }`}
+                >
+                  <div
+                    className="h-full rounded-full bg-[#F2F5F8]"
+                    style={{ width: `${effectiveVolume}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Center: Masked Mystery Track Equalizer Strip */}
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-white/[0.06] ring-1 ring-white/[0.1] flex items-center justify-center shrink-0">
+                <Disc3 className="w-4 h-4 text-[#F5F7FA]/70" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[13px] font-semibold text-[#F5F7FA] truncate leading-snug">
+                  {mysteryTitle}
+                </p>
+                <p className="font-mono-num text-[11px] text-[#F5F7FA]/55 truncate mt-0.5">
+                  {mysteryRoundLabel || 'Room queue paused and stashed'}
+                </p>
+              </div>
+              {renderWaveform(false, mysteryAudioPlaying)}
+            </div>
+
+            {/* Right: Chat shortcut */}
+            <div className="flex items-center justify-end gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={onOpenChat}
+                className="relative tactile-icon w-9 h-9 rounded-full flex items-center justify-center text-[#F5F7FA]/62 hover:text-[#F5F7FA] hover:bg-white/[0.08] cursor-pointer"
+                title="Room chat"
+                aria-label="Open room chat"
+              >
+                <MessageCircle className="w-[17px] h-[17px]" />
+                {unreadChatCount > 0 && (
+                  <span className="absolute top-1 right-1 min-w-[15px] h-[15px] px-1 rounded-full font-mono-num text-[9px] font-semibold bg-white/[0.18] border border-white/[0.2] text-[#F5F7FA] flex items-center justify-center ring-2 ring-[#151B22]">
+                    {unreadChatCount > 9 ? '9+' : unreadChatCount}
+                  </span>
+                )}
+              </button>
+            </div>
+          </div>
+        ) : (
         <div className="w-full max-w-[820px] frosted-anchor rounded-[26px] px-5 pt-3 pb-3 flex flex-col gap-3 relative">
           {/* Interactive Top-Edge Progress Scrubber */}
           <div
@@ -508,12 +604,43 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
             </div>
           </div>
         </div>
+        )}
       </div>
 
       {/* ================================================================
           MOBILE: FLOATING DARK FROSTED CAPSULE + TRANSPORT + QUICK DOCK
           ================================================================ */}
       <div className="flex md:hidden flex-col px-4 pb-[max(0.85rem,env(safe-area-inset-bottom))] pt-1 max-w-[420px] mx-auto w-full gap-3">
+        {isMysteryAudioActive ? (
+          <div className="glass-capsule rounded-full px-3.5 py-2.5 flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-full bg-white/[0.06] ring-1 ring-white/[0.1] flex items-center justify-center shrink-0">
+                <Disc3 className="w-4 h-4 text-[#F5F7FA]/75" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-[#F5F7FA] truncate leading-tight">
+                  {mysteryTitle}
+                </p>
+                <p className="font-mono-num text-[10.5px] text-[#F5F7FA]/55 truncate mt-0.5">
+                  {mysteryRoundLabel || 'Queue stashed'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {renderWaveform(true, mysteryAudioPlaying)}
+              <button
+                type="button"
+                onClick={onToggleMute}
+                className="tactile-icon w-7 h-7 rounded-full flex items-center justify-center text-[#F5F7FA]/70"
+                aria-label={isMuted ? 'Unmute' : 'Mute'}
+              >
+                {renderVolumeIcon()}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
         {/* Mobile Frosted Track Capsule */}
         <div className="glass-capsule rounded-full px-3 py-2 flex items-center gap-2.5 relative">
           {/* Interactive Top-Edge Progress Beam */}
@@ -659,6 +786,8 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
             )}
           </button>
         </div>
+          </>
+        )}
 
         {/* Floating Dark Frosted Mobile Bottom Quick Dock */}
         <div className="glass-dock rounded-full px-3 py-1.5 flex items-center justify-between gap-1.5">
@@ -670,13 +799,19 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
           >
             <span className="flex items-end gap-[2px] h-2.5" aria-hidden="true">
               <span
-                className={`w-[2px] h-full rounded-full bg-[#F2F5F8] eq-bar ${!isPlaying ? 'eq-paused' : ''}`}
+                className={`w-[2px] h-full rounded-full bg-[#F2F5F8] eq-bar ${
+                  !(isMysteryAudioActive ? mysteryAudioPlaying : isPlaying) ? 'eq-paused' : ''
+                }`}
               />
               <span
-                className={`w-[2px] h-full rounded-full bg-[#F2F5F8] eq-bar eq-bar-2 ${!isPlaying ? 'eq-paused' : ''}`}
+                className={`w-[2px] h-full rounded-full bg-[#F2F5F8] eq-bar eq-bar-2 ${
+                  !(isMysteryAudioActive ? mysteryAudioPlaying : isPlaying) ? 'eq-paused' : ''
+                }`}
               />
               <span
-                className={`w-[2px] h-full rounded-full bg-[#F2F5F8] eq-bar eq-bar-3 ${!isPlaying ? 'eq-paused' : ''}`}
+                className={`w-[2px] h-full rounded-full bg-[#F2F5F8] eq-bar eq-bar-3 ${
+                  !(isMysteryAudioActive ? mysteryAudioPlaying : isPlaying) ? 'eq-paused' : ''
+                }`}
               />
             </span>
             <span className="font-mono-num text-[10.5px] font-medium text-[#F5F7FA]/70">
@@ -705,6 +840,18 @@ const PlaybackBar: React.FC<PlaybackBarProps> = ({
                 <span className="absolute top-1.5 right-1 min-w-[14px] h-[14px] px-0.5 rounded-full font-mono-num text-[8.5px] font-semibold bg-white/[0.18] border border-white/[0.2] text-[#F5F7FA] flex items-center justify-center">
                   {unreadChatCount > 9 ? '9+' : unreadChatCount}
                 </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onMobileOpenSheet('games')}
+              className="relative tactile-icon w-9 h-9 rounded-full flex items-center justify-center text-[#F5F7FA]/65 hover:text-[#F5F7FA] hover:bg-white/[0.08]"
+              aria-label="Open room games"
+            >
+              <Gamepad2 className="w-[17px] h-[17px]" />
+              {hasActiveGame && (
+                <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-emerald-400" />
               )}
             </button>
 

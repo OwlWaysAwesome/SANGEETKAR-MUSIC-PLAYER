@@ -59,6 +59,136 @@ export interface ChatMessage {
 export type PlaybackStatus = 'playing' | 'paused';
 export type LoopMode = 'off' | 'track' | 'queue';
 
+export type GameType = 'globle' | 'guess_the_song';
+export type GlobleThermalTier = 'cold' | 'medium' | 'warm' | 'hot' | 'correct';
+export type GtsPoolId =
+  | 'global-hits'
+  | 'bollywood-desi'
+  | '2000s-throwbacks'
+  | 'hiphop-rnb'
+  | 'indie-chill'
+  | 'pop-classics'
+  | 'custom';
+export type GtsPhase = 'loading' | 'playing' | 'reveal' | 'finished';
+
+export interface GamePlayerRef {
+  userId: string;
+  username: string;
+  avatar?: string;
+  avatarColor?: string;
+}
+
+export interface GlobleGuess {
+  countryCode: string;
+  countryName: string;
+  lat: number;
+  lng: number;
+  distanceKm: number;
+  isAdjacent: boolean;
+  tier: GlobleThermalTier;
+  colorHex: string;
+  guessedBy: GamePlayerRef;
+  timestamp: number;
+}
+
+export interface GlobleClientState {
+  type: 'globle';
+  roundNumber: number;
+  guesses: GlobleGuess[];
+  solved: boolean;
+  revealedByGiveUp?: boolean;
+  solvedBy?: GamePlayerRef;
+  solvedCountry?: {
+    code: string;
+    name: string;
+    lat: number;
+    lng: number;
+  };
+  solvedInGuesses?: number;
+  pointsAwarded?: number;
+  startedAt: number;
+}
+
+export interface GtsPlayerRoundStatus {
+  userId: string;
+  username: string;
+  avatar?: string;
+  avatarColor?: string;
+  guessedArtist: boolean;
+  guessedTitle: boolean;
+  solved: boolean;
+  solveTimeMs?: number;
+  pointsEarnedThisRound: number;
+}
+
+export interface GtsStatusChip {
+  id: string;
+  userId: string;
+  username: string;
+  avatar?: string;
+  avatarColor?: string;
+  kind: 'artist' | 'title' | 'solved';
+  text: string;
+  timestamp: number;
+}
+
+export interface GtsRevealTrack {
+  title: string;
+  artist: string;
+  thumbnail: string;
+}
+
+export interface GtsRoundHistoryEntry {
+  roundIndex: number;
+  title: string;
+  artist: string;
+  thumbnail: string;
+  fastestSolver?: {
+    username: string;
+    solveTimeMs: number;
+  };
+}
+
+export interface GtsClientState {
+  type: 'guess_the_song';
+  phase: GtsPhase;
+  poolId: GtsPoolId;
+  poolLabel: string;
+  roundIndex: number;
+  totalRounds: number;
+  roundToken: string | null;
+  audioUrl: string | null;
+  clipStartOffsetSec: number;
+  roundStartServerTime: number;
+  roundDurationMs: number;
+  revealEndsServerTime?: number;
+  nextPreloadAudioUrl?: string | null;
+  playerStatuses: GtsPlayerRoundStatus[];
+  statusFeed: GtsStatusChip[];
+  revealTrack?: GtsRevealTrack;
+  fastestSolver?: {
+    userId: string;
+    username: string;
+    solveTimeMs: number;
+  };
+  roundHistory: GtsRoundHistoryEntry[];
+  roundScores: Record<string, number>;
+  startedAt: number;
+}
+
+export type ClientGameState = GlobleClientState | GtsClientState;
+
+export interface GameLeaderboardEntry {
+  userId: string;
+  username: string;
+  avatar?: string;
+  avatarColor?: string;
+  totalScore: number;
+  globleScore: number;
+  gtsScore: number;
+  roundsWon: number;
+}
+
 export interface SyncStatePayload {
   currentVideoId: string | null;
   currentTrack: Track | null;
@@ -81,6 +211,8 @@ export interface ClientRoomState extends SyncStatePayload {
   allowGuestControl: boolean;
   loopMode: LoopMode;
   isShuffle: boolean;
+  gameState?: ClientGameState | null;
+  gameLeaderboard?: GameLeaderboardEntry[];
 }
 
 export interface SavedPlaylist {

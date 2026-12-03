@@ -5,6 +5,7 @@ import {
   ChevronUp,
   Crown,
   Disc3,
+  Gamepad2,
   GripVertical,
   History,
   Link2,
@@ -44,11 +45,21 @@ import { BACKEND_URL } from '../../config';
 import { useLenisScroll } from '../../hooks/useLenisScroll';
 import LyricsPanel from '../LyricsPanel';
 import EmojiPicker from '../EmojiPicker';
+import GamesDrawerPanel from '../games/GamesDrawerPanel';
 import SearchBar from './SearchBar';
 import type { ActiveIdentity } from '../../context/AuthContext';
-import type { ChatMessage, RoomUser, SavedPlaylist, Track, TrackSuggestion } from '../../types/room';
+import type {
+  ChatMessage,
+  ClientGameState,
+  GameLeaderboardEntry,
+  GtsPoolId,
+  RoomUser,
+  SavedPlaylist,
+  Track,
+  TrackSuggestion,
+} from '../../types/room';
 
-export type SidebarTab = 'queue' | 'chat' | 'lyrics' | 'people' | 'library';
+export type SidebarTab = 'queue' | 'chat' | 'lyrics' | 'people' | 'library' | 'games';
 export type QueueSubView = 'upnext' | 'requests' | 'history';
 
 const CHAT_QUICK_REACTIONS = ['🔥', '❤️', '😂', '😮', '😢', '🙌'];
@@ -78,6 +89,14 @@ interface SidebarProps {
   unreadChatCount: number;
   voteThreshold: number;
   users: RoomUser[];
+  gameState: ClientGameState | null;
+  gameLeaderboard: GameLeaderboardEntry[];
+  isGtsMasked: boolean;
+  isPeekingDeck: boolean;
+  onReturnToGame: () => void;
+  onStartGloble: () => void;
+  onStartGuessTheSong: (poolId: GtsPoolId, rounds: number, customUrl?: string) => void;
+  onEndGame: () => void;
   onTogglePlay: () => void;
   onPlayTrack: (track: Track) => void;
   onAddToQueue: (track: Track, playNext?: boolean) => void;
@@ -108,6 +127,7 @@ const TABS: { id: SidebarTab; label: string; icon: React.ComponentType<{ classNa
   { id: 'lyrics', label: 'Lyrics', icon: Mic2 },
   { id: 'people', label: 'People', icon: Users },
   { id: 'library', label: 'Saved', icon: Disc3 },
+  { id: 'games', label: 'Games', icon: Gamepad2 },
 ];
 
 function formatChatTime(ts: number): string {
@@ -233,6 +253,14 @@ const Sidebar: React.FC<SidebarProps> = ({
   unreadChatCount,
   voteThreshold,
   users,
+  gameState,
+  gameLeaderboard,
+  isGtsMasked,
+  isPeekingDeck,
+  onReturnToGame,
+  onStartGloble,
+  onStartGuessTheSong,
+  onEndGame,
   onTogglePlay,
   onPlayTrack,
   onAddToQueue,
@@ -363,7 +391,7 @@ const Sidebar: React.FC<SidebarProps> = ({
         aria-hidden="true"
       />
 
-      <aside className="sheet-enter md:animate-none fixed inset-x-0 bottom-0 top-[6dvh] md:static md:inset-auto z-[70] md:z-20 w-full md:w-[356px] xl:w-[380px] shrink-0 md:h-full sidebar-drawer-surface rounded-t-[28px] md:rounded-[26px] pb-[env(safe-area-inset-bottom)] md:pb-0 flex flex-col overflow-hidden">
+      <aside className="sheet-enter md:animate-none fixed inset-x-0 bottom-0 top-[6dvh] md:static md:inset-auto z-[70] md:z-20 w-full md:w-[376px] xl:w-[396px] shrink-0 md:h-full sidebar-drawer-surface rounded-t-[28px] md:rounded-[26px] pb-[env(safe-area-inset-bottom)] md:pb-0 flex flex-col overflow-hidden">
         {/* Mobile Sheet Drag Indicator + Mini Player */}
         <div className="md:hidden shrink-0">
           <div className="flex justify-center pt-2.5 pb-1">
@@ -371,7 +399,21 @@ const Sidebar: React.FC<SidebarProps> = ({
           </div>
 
           <div className="flex items-center justify-between gap-3 px-4 py-2.5 border-b border-white/[0.08]">
-            {currentTrack ? (
+            {isGtsMasked ? (
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <div className="w-9 h-9 rounded-xl bg-white/[0.06] ring-1 ring-white/[0.1] flex items-center justify-center shrink-0">
+                  <Disc3 className="w-4 h-4 text-[#F5F7FA]/70" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-semibold text-[#F5F7FA] truncate">
+                    Mystery Track Playing
+                  </p>
+                  <p className="text-[11px] text-[#F5F7FA]/54 truncate">
+                    Guess the Song in progress
+                  </p>
+                </div>
+              </div>
+            ) : currentTrack ? (
               <div className="flex items-center gap-2.5 min-w-0 flex-1">
                 <img
                   src={currentTrack.thumbnail}
@@ -441,13 +483,13 @@ const Sidebar: React.FC<SidebarProps> = ({
           </div>
         </div>
 
-        {/* Floating Frosted Segmented Tab Bar with Concentric Radii (26px aside - 12px pad = 14px track / 10px pill) */}
+        {/* Floating Frosted 6-Tab Segmented Bar (Icon above label for crisp fit across laptop and mobile widths) */}
         <div className="px-3 pt-3 pb-2.5 shrink-0">
-          <div className="relative grid grid-cols-5 p-1 rounded-[14px] bg-white/[0.045] border border-white/[0.08]">
+          <div className="relative grid grid-cols-6 p-1 rounded-[14px] bg-white/[0.045] border border-white/[0.08]">
             <div
               className="absolute top-1 bottom-1 left-1 rounded-[10px] bg-white/[0.12] border border-white/[0.16] shadow-[0_6px_18px_rgba(4,7,11,0.28),inset_0_1px_0_rgba(255,255,255,0.14)] transition-transform duration-300"
               style={{
-                width: 'calc(20% - 1.6px)',
+                width: 'calc((100% - 8px) / 6)',
                 transform: `translateX(calc(${Math.max(0, activeTabIndex)} * 100%))`,
                 transitionTimingFunction: 'var(--ease-sanctuary)',
               }}
@@ -459,20 +501,26 @@ const Sidebar: React.FC<SidebarProps> = ({
               const showDot =
                 (tab.id === 'queue' && !allowGuestControl && suggestions.length > 0) ||
                 (tab.id === 'chat' && unreadChatCount > 0 && !active);
+              const showLiveGameDot = tab.id === 'games' && Boolean(gameState);
               return (
                 <button
                   key={tab.id}
                   type="button"
                   onClick={() => onTabChange(tab.id)}
-                  className={`relative z-10 flex items-center justify-center gap-1 py-1.5 rounded-[10px] text-[11px] font-medium transition-colors cursor-pointer ${
+                  className={`relative z-10 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 rounded-[10px] text-[10px] leading-none font-medium transition-colors cursor-pointer whitespace-nowrap ${
                     active ? 'text-[#F5F7FA] font-semibold' : 'text-[#F5F7FA]/54 hover:text-[#F5F7FA]/85'
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">{tab.label}</span>
-                  {showDot && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#F5F7FA]/85 shrink-0" />
-                  )}
+                  <span className="relative">
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    {showDot && (
+                      <span className="absolute -top-0.5 -right-1.5 w-1.5 h-1.5 rounded-full bg-[#F5F7FA]/90" />
+                    )}
+                    {showLiveGameDot && (
+                      <span className="absolute -top-0.5 -right-1.5 w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                    )}
+                  </span>
+                  <span>{tab.label}</span>
                 </button>
               );
             })}
@@ -1518,6 +1566,20 @@ const Sidebar: React.FC<SidebarProps> = ({
                 </div>
               )}
             </div>
+          )}
+
+          {/* ======================== MULTIPLAYER GAMES TAB ======================== */}
+          {activeTab === 'games' && (
+            <GamesDrawerPanel
+              gameState={gameState}
+              leaderboard={gameLeaderboard}
+              canControl={canControl}
+              isPeekingDeck={isPeekingDeck}
+              onReturnToGame={onReturnToGame}
+              onStartGloble={onStartGloble}
+              onStartGuessTheSong={onStartGuessTheSong}
+              onEndGame={onEndGame}
+            />
           )}
           </div>
         </div>

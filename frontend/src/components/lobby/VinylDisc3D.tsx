@@ -452,83 +452,12 @@ const VinylDisc3D: React.FC<VinylDisc3DProps> = ({
     const resizeObserver = new ResizeObserver(updateSize);
     resizeObserver.observe(container);
 
-    // Interactive cursor tilt + direct disc spin momentum state
-    const targetTilt = { x: 0.16, y: -0.12 };
-    const currentTilt = { x: 0.16, y: -0.12 };
-    const targetCursorLight = { x: 1.4, y: 1.6 };
-    const currentCursorLight = { x: 1.4, y: 1.6 };
+    // Fixed calm studio resting angle and light (no cursor movement reaction)
+    const restingTilt = { x: 0.16, y: -0.12 };
+    const restingLight = { x: 1.4, y: 1.6 };
 
     const BASE_SPIN_SPEED = prefersReduced ? 0 : 0.24; // calm editorial ~2.3 RPM (serene, never dizzying)
-    let spinVelocity = BASE_SPIN_SPEED;
     let spinAngle = 0.45;
-    let isDragging = false;
-    let lastDragAngle = 0;
-
-    const handleGlobalPointerMove = (e: PointerEvent) => {
-      if (!interactive) return;
-      const nx = (e.clientX / Math.max(window.innerWidth, 1)) * 2 - 1;
-      const ny = (e.clientY / Math.max(window.innerHeight, 1)) * 2 - 1;
-
-      // Smooth 3D tilt following cursor across viewport (±19° yaw/pitch)
-      targetTilt.y = nx * 0.34;
-      targetTilt.x = ny * 0.28 + 0.1;
-
-      // Sweep dynamic studio reflection light with cursor
-      targetCursorLight.x = nx * 3.6;
-      targetCursorLight.y = -ny * 3.2 + 0.8;
-    };
-
-    const handleWindowMouseLeave = () => {
-      targetTilt.x = 0.16;
-      targetTilt.y = -0.12;
-      targetCursorLight.x = 1.4;
-      targetCursorLight.y = 1.6;
-    };
-
-    const getPointerAngleOnDisc = (clientX: number, clientY: number) => {
-      const rect = container.getBoundingClientRect();
-      const cx = rect.left + rect.width / 2;
-      const cy = rect.top + rect.height / 2;
-      return Math.atan2(clientY - cy, clientX - cx);
-    };
-
-    const handleDiscPointerDown = (e: PointerEvent) => {
-      if (!interactive) return;
-      // Only capture clicks inside the circular disc silhouette
-      const rect = container.getBoundingClientRect();
-      const dx = (e.clientX - (rect.left + rect.width / 2)) / (rect.width * 0.5);
-      const dy = (e.clientY - (rect.top + rect.height / 2)) / (rect.height * 0.5);
-      if (dx * dx + dy * dy > 0.78) return;
-
-      isDragging = true;
-      lastDragAngle = getPointerAngleOnDisc(e.clientX, e.clientY);
-      container.setPointerCapture?.(e.pointerId);
-    };
-
-    const handleDiscPointerMove = (e: PointerEvent) => {
-      if (!isDragging) return;
-      const a = getPointerAngleOnDisc(e.clientX, e.clientY);
-      let delta = a - lastDragAngle;
-      if (delta > Math.PI) delta -= Math.PI * 2;
-      if (delta < -Math.PI) delta += Math.PI * 2;
-      lastDragAngle = a;
-
-      spinAngle -= delta;
-      spinVelocity = Math.max(-7.5, Math.min(7.5, -delta * 48));
-    };
-
-    const handleDiscPointerUp = () => {
-      isDragging = false;
-    };
-
-    if (interactive) {
-      window.addEventListener('pointermove', handleGlobalPointerMove, { passive: true });
-      document.addEventListener('mouseleave', handleWindowMouseLeave);
-      container.addEventListener('pointerdown', handleDiscPointerDown);
-      container.addEventListener('pointermove', handleDiscPointerMove);
-      container.addEventListener('pointerup', handleDiscPointerUp);
-      container.addEventListener('pointercancel', handleDiscPointerUp);
-    }
 
     let rafId = 0;
     let lastTime = performance.now();
@@ -538,40 +467,26 @@ const VinylDisc3D: React.FC<VinylDisc3DProps> = ({
       const dt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
 
-      // Frame-rate-independent exponential spring damping
-      const tiltEase = 1 - Math.exp(-5.4 * dt);
-      currentTilt.x += (targetTilt.x - currentTilt.x) * tiltEase;
-      currentTilt.y += (targetTilt.y - currentTilt.y) * tiltEase;
-
-      const lightEase = 1 - Math.exp(-6.2 * dt);
-      currentCursorLight.x += (targetCursorLight.x - currentCursorLight.x) * lightEase;
-      currentCursorLight.y += (targetCursorLight.y - currentCursorLight.y) * lightEase;
-
       // Subtle floating levitation breath
       const floatY = prefersReduced ? 0 : Math.sin(now * 0.00085) * 0.032;
       const breathRoll = prefersReduced ? 0 : Math.cos(now * 0.00062) * 0.018;
 
       tiltRig.position.y = floatY;
-      tiltRig.rotation.x = currentTilt.x;
-      tiltRig.rotation.y = currentTilt.y;
+      tiltRig.rotation.x = restingTilt.x;
+      tiltRig.rotation.y = restingTilt.y;
       tiltRig.rotation.z = breathRoll;
 
-      // Smooth inertial spin decay back to calm base RPM
-      if (!isDragging) {
-        const velEase = 1 - Math.exp(-2.8 * dt);
-        spinVelocity += (BASE_SPIN_SPEED - spinVelocity) * velEase;
-        spinAngle += spinVelocity * dt;
-      }
+      spinAngle += BASE_SPIN_SPEED * dt;
       platterGroup.rotation.y = -spinAngle;
 
-      // Update dynamic studio light uniforms
+      // Keep studio light uniforms steady
       vinylMat.uniforms.uSpinAngle.value = spinAngle;
       vinylMat.uniforms.uCursorLightPos.value.set(
-        currentCursorLight.x,
-        currentCursorLight.y,
+        restingLight.x,
+        restingLight.y,
         3.55
       );
-      cursorLight.position.set(currentCursorLight.x, currentCursorLight.y, 3.55);
+      cursorLight.position.set(restingLight.x, restingLight.y, 3.55);
 
       renderer.render(scene, camera);
     };
@@ -581,14 +496,6 @@ const VinylDisc3D: React.FC<VinylDisc3DProps> = ({
     return () => {
       cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
-      if (interactive) {
-        window.removeEventListener('pointermove', handleGlobalPointerMove);
-        document.removeEventListener('mouseleave', handleWindowMouseLeave);
-        container.removeEventListener('pointerdown', handleDiscPointerDown);
-        container.removeEventListener('pointermove', handleDiscPointerMove);
-        container.removeEventListener('pointerup', handleDiscPointerUp);
-        container.removeEventListener('pointercancel', handleDiscPointerUp);
-      }
       vinylGeo.dispose();
       vinylMat.dispose();
       labelGeo.dispose();
@@ -613,7 +520,7 @@ const VinylDisc3D: React.FC<VinylDisc3DProps> = ({
 
   return (
     <div
-      className={`relative select-none ${interactive ? 'pointer-events-auto cursor-grab active:cursor-grabbing' : 'pointer-events-none'} ${className}`}
+      className={`relative select-none pointer-events-none ${className}`}
       aria-hidden="true"
     >
       {/* Restrained misty studio backlight directly behind the 3D vinyl */}

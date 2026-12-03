@@ -8,7 +8,7 @@ import axios from 'axios';
 import jwt from 'jsonwebtoken';
 import { prisma } from './lib/prisma';
 import { RoomManager } from './managers/RoomManager';
-import { ChatMessage, QueueItem, Room, TrackSuggestion } from './models';
+import { ChatMessage, GtsPoolId, QueueItem, Room, TrackSuggestion } from './models';
 import { getFastInnertube, parseAnyUrl, resolveTrackJIT, searchYouTubeTracks } from './utils/importer';
 import {
   handleStreamRequest,
@@ -16,6 +16,9 @@ import {
   isValidVideoId,
   prewarmVideo,
 } from './services/streamService';
+import { GameManager } from './games/GameManager';
+import { handleGameAudioRequest } from './games/gameAudioService';
+import { GTS_POOL_LIST } from './games/gtsPools';
 
 // Warm lightweight Innertube metadata client once on startup (~170ms)
 getFastInnertube().catch(() => {});
@@ -53,7 +56,13 @@ app.use(
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
 
-const roomManager = new RoomManager();
+let gameManagerRef: GameManager | null = null;
+const roomManager = new RoomManager({
+  onRoomPruned: (prunedRoomId) => {
+    clearAutoAdvance(prunedRoomId);
+    gameManagerRef?.cleanupRoom(prunedRoomId);
+  },
+});
 const socketRoomMap = new Map<string, string>();
 const roomAutoAdvanceTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
@@ -312,6 +321,12 @@ app.get('/api/search', async (req, res) => {
 
 // --- Non-blocking Audio Stream Proxy ---
 app.get('/api/stream/:videoId', handleStreamRequest);
+
+// --- Multiplayer Games Opaque Anti-Cheat Audio Proxy & Curated Pool Metadata ---
+app.get('/api/game/audio/:roundToken', handleGameAudioRequest);
+app.get('/api/game/pools', (_req, res) => {
+  res.json(GTS_POOL_LIST);
+});
 
 // --- Guest-Friendly URL Importer (Spotify / Apple Music / YouTube link -> tracks) ---
 app.post('/api/import/resolve', async (req, res) => {
@@ -725,6 +740,68 @@ const io = new Server(server, {
   pingTimeout: 10000,
 });
 
+const gameManager = new GameManager({
+  onBroadcastState: (roomId, state) => {
+    io.to(roomId).emit('game:state', state);
+  },
+  onBroadcastLeaderboard: (roomId, leaderboard) => {
+    io.to(roomId).emit('game:leaderboard', leaderboard);
+  },
+  onRecordHistory: (roomId, gameType, key) => {
+    io.to(roomId).emit('game:history_record', { gameType, key });
+  },
+  onGtsSuspendPlayback: (room) => {
+    if (!room.stashedPlayback) {
+      room.stashedPlayback = {
+        currentVideoId: room.currentVideoId,
+        currentTrack: room.currentTrack,
+        status: room.status,
+        position: roomManager.getCurrentPosition(room),
+        loopMode: room.loopMode,
+      };
+    }
+    clearAutoAdvance(room.id);
+    if (room.status === 'playing') {
+      const pausedSync = roomManager.setPaused(room, room.stashedPlayback.position);
+      io.to(room.id).emit('sync:state', pausedSync);
+    }
+  },
+  onGtsRestorePlayback: (room) => {
+    const stashed = room.stashedPlayback;
+    room.stashedPlayback = null;
+    if (!stashed || !stashed.currentVideoId) return;
+
+    room.loopMode = stashed.loopMode;
+    if (stashed.status === 'playing') {
+      const resumed = roomManager.setPlaying(room, {
+        videoId: stashed.currentVideoId,
+        track: stashed.currentTrack,
+        position: stashed.position,
+      });
+      io.to(room.id).emit('sync:state', resumed);
+      scheduleAutoAdvance(room, room.id);
+    } else {
+      const paused = roomManager.setPaused(room, stashed.position);
+      io.to(room.id).emit('sync:state', paused);
+    }
+  },
+  onGameError: (roomId, message, targetSocketId) => {
+    if (targetSocketId) {
+      io.to(targetSocketId).emit('game:error', { message });
+    } else {
+      io.to(roomId).emit('game:error', { message });
+    }
+  },
+});
+gameManagerRef = gameManager;
+
+function buildClientRoomState(room: Room) {
+  return roomManager.toClientState(room, Date.now(), {
+    gameState: gameManager.getClientState(room.id),
+    gameLeaderboard: gameManager.getLeaderboard(room.id),
+  });
+}
+
 function scheduleAutoAdvance(room: Room, roomId: string) {
   clearAutoAdvance(roomId);
   if (room.status !== 'playing' || !room.currentVideoId) return;
@@ -931,9 +1008,9 @@ io.on('connection', (socket: Socket) => {
         pushSystemChat(result.room, roomId, `${result.user.username} joined the room`, socket);
       }
 
-      // Hydrate ONLY the joining client with full playback state so existing listeners NEVER jitter!
+      // Hydrate ONLY the joining client with full playback + active game state so existing listeners NEVER jitter!
       socket.emit('role_assigned', { isHost: result.user.isHost, userId: canonicalUserId });
-      socket.emit('room_state', roomManager.toClientState(result.room));
+      socket.emit('room_state', buildClientRoomState(result.room));
 
       // Notify existing listeners only of the updated roster (zero audio disruption)
       socket.to(roomId).emit('users_updated', result.room.users);
@@ -966,7 +1043,7 @@ io.on('connection', (socket: Socket) => {
     const roomId = data?.roomId?.trim().toLowerCase();
     const room = roomId ? roomManager.getRoom(roomId) : undefined;
     if (room) {
-      socket.emit('room_state', roomManager.toClientState(room));
+      socket.emit('room_state', buildClientRoomState(room));
     }
   });
 
@@ -994,6 +1071,10 @@ io.on('connection', (socket: Socket) => {
     const roomId = data?.roomId?.trim().toLowerCase();
     const room = roomId ? roomManager.getRoom(roomId) : undefined;
     if (!room || !roomManager.hasControlPermission(room, socket.id)) return;
+    if (gameManager.isGuessTheSongActive(roomId)) {
+      socket.emit('game:error', { message: 'End Guess the Song to resume room music.' });
+      return;
+    }
 
     const videoId = data.videoId || room.currentVideoId;
     if (!videoId) return;
@@ -1012,6 +1093,7 @@ io.on('connection', (socket: Socket) => {
     const roomId = data?.roomId?.trim().toLowerCase();
     const room = roomId ? roomManager.getRoom(roomId) : undefined;
     if (!room || !roomManager.hasControlPermission(room, socket.id)) return;
+    if (gameManager.isGuessTheSongActive(roomId)) return;
 
     const position =
       typeof data.timestamp === 'number' && !Number.isNaN(data.timestamp)
@@ -1027,6 +1109,7 @@ io.on('connection', (socket: Socket) => {
     const roomId = data?.roomId?.trim().toLowerCase();
     const room = roomId ? roomManager.getRoom(roomId) : undefined;
     if (!room || !roomManager.hasControlPermission(room, socket.id)) return;
+    if (gameManager.isGuessTheSongActive(roomId)) return;
     if (typeof data.timestamp !== 'number' || Number.isNaN(data.timestamp)) return;
 
     const sync = roomManager.setSeek(room, data.timestamp);
@@ -1083,6 +1166,10 @@ io.on('connection', (socket: Socket) => {
     const roomId = data?.roomId?.trim().toLowerCase();
     const room = roomId ? roomManager.getRoom(roomId) : undefined;
     if (!room || !roomManager.hasControlPermission(room, socket.id)) return;
+    if (gameManager.isGuessTheSongActive(roomId)) {
+      socket.emit('game:error', { message: 'End Guess the Song to switch room tracks.' });
+      return;
+    }
 
     await advanceToNextTrack(room, roomId);
   });
@@ -1091,6 +1178,10 @@ io.on('connection', (socket: Socket) => {
     const roomId = data?.roomId?.trim().toLowerCase();
     const room = roomId ? roomManager.getRoom(roomId) : undefined;
     if (!room || !roomManager.hasControlPermission(room, socket.id)) return;
+    if (gameManager.isGuessTheSongActive(roomId)) {
+      socket.emit('game:error', { message: 'End Guess the Song to switch room tracks.' });
+      return;
+    }
     if (room.history.length === 0) return;
 
     if (room.currentTrack) {
@@ -1117,6 +1208,10 @@ io.on('connection', (socket: Socket) => {
     const roomId = data?.roomId?.trim().toLowerCase();
     const room = roomId ? roomManager.getRoom(roomId) : undefined;
     if (!room || !roomManager.hasControlPermission(room, socket.id)) return;
+    if (gameManager.isGuessTheSongActive(roomId)) {
+      socket.emit('game:error', { message: 'End Guess the Song to play tracks from the queue.' });
+      return;
+    }
 
     const sender = room.users.find((u) => u.socketId === socket.id);
     const track = normalizeQueueItem(data.track, sender?.username);
@@ -1378,6 +1473,7 @@ io.on('connection', (socket: Socket) => {
     if (!room || !roomManager.isRoomHost(room, socket.id)) return;
 
     clearAutoAdvance(roomId);
+    gameManager.cleanupRoom(roomId);
     roomManager.deleteRoom(roomId);
     io.to(roomId).emit('force_disconnect', { reason: 'room_deleted' });
     io.in(roomId).socketsLeave(roomId);
@@ -1634,6 +1730,13 @@ io.on('connection', (socket: Socket) => {
     if (!cleanedText) return;
     lastChatAt = now;
 
+    if (gameManager.isChatSpoiler(roomId, cleanedText)) {
+      socket.emit('game:error', {
+        message: 'Message hidden to avoid spoiling the active song.',
+      });
+      return;
+    }
+
     let replyTo: ChatMessage['replyTo'];
     if (typeof data.replyToId === 'string' && data.replyToId) {
       const target = room.messages.find((m) => m.id === data.replyToId && m.kind !== 'system');
@@ -1711,6 +1814,145 @@ io.on('connection', (socket: Socket) => {
       emoji: String(data.emoji).slice(0, 32),
       username: data.username,
     });
+  });
+
+  // --- Synchronized Multiplayer Games (Globle & Guess the Song) ---
+  socket.on(
+    'game:seed_history',
+    (data: { roomId: string; globleKeys?: string[]; gtsKeys?: string[] }) => {
+      const roomId = data?.roomId?.trim().toLowerCase();
+      if (!roomId) return;
+      const room = roomManager.getRoom(roomId);
+      if (!room) return;
+      const member = room.users.find((u) => u.socketId === socket.id);
+      if (!member) return;
+      gameManager.seedHistory(roomId, {
+        globleKeys: Array.isArray(data.globleKeys) ? data.globleKeys : undefined,
+        gtsKeys: Array.isArray(data.gtsKeys) ? data.gtsKeys : undefined,
+      });
+    }
+  );
+
+  socket.on(
+    'game:start_globle',
+    (data: { roomId: string; excludeSeedKeys?: string[] }) => {
+      const roomId = data?.roomId?.trim().toLowerCase();
+      const room = roomId ? roomManager.getRoom(roomId) : undefined;
+      if (!room) return;
+      if (!roomManager.hasControlPermission(room, socket.id)) {
+        socket.emit('game:error', { message: 'Only the host can start games in Host Only mode.' });
+        return;
+      }
+      gameManager.startGloble(room, data.excludeSeedKeys);
+    }
+  );
+
+  socket.on('game:globle_guess', (data: { roomId: string; country: string }) => {
+    const roomId = data?.roomId?.trim().toLowerCase();
+    const room = roomId ? roomManager.getRoom(roomId) : undefined;
+    if (!room || typeof data?.country !== 'string') return;
+
+    const sender = room.users.find((u) => u.socketId === socket.id);
+    if (!sender) return;
+
+    const result = gameManager.submitGlobleGuess(room, sender, data.country);
+    if (!result.ok) {
+      if (result.reason === 'duplicate') {
+        socket.emit('game:globle_duplicate', result.country);
+      } else if (result.reason === 'invalid_country') {
+        socket.emit('game:error', { message: 'Country not recognized. Pick from suggestions.' });
+      }
+    }
+  });
+
+  socket.on('game:globle_reveal', (data: { roomId: string }) => {
+    const roomId = data?.roomId?.trim().toLowerCase();
+    const room = roomId ? roomManager.getRoom(roomId) : undefined;
+    if (!room) return;
+    if (!roomManager.hasControlPermission(room, socket.id)) {
+      socket.emit('game:error', { message: 'Only the host can reveal the country in Host Only mode.' });
+      return;
+    }
+    const sender = room.users.find((u) => u.socketId === socket.id);
+    if (!sender) return;
+    gameManager.revealGlobleAnswer(room, sender);
+  });
+
+  socket.on('game:globle_next', (data: { roomId: string }) => {
+    const roomId = data?.roomId?.trim().toLowerCase();
+    const room = roomId ? roomManager.getRoom(roomId) : undefined;
+    if (!room) return;
+    if (!roomManager.hasControlPermission(room, socket.id)) {
+      socket.emit('game:error', { message: 'Only the host can start the next country in Host Only mode.' });
+      return;
+    }
+    gameManager.nextGlobleRound(room);
+  });
+
+  socket.on(
+    'game:start_gts',
+    async (data: {
+      roomId: string;
+      poolId: GtsPoolId;
+      rounds: number;
+      customPlaylistUrl?: string;
+      excludeSeedKeys?: string[];
+    }) => {
+      const roomId = data?.roomId?.trim().toLowerCase();
+      const room = roomId ? roomManager.getRoom(roomId) : undefined;
+      if (!room) return;
+      if (!roomManager.hasControlPermission(room, socket.id)) {
+        socket.emit('game:error', { message: 'Only the host can start games in Host Only mode.' });
+        return;
+      }
+      await gameManager.startGuessTheSong(
+        room,
+        {
+          poolId: data.poolId || 'global-hits',
+          rounds: Number(data.rounds) || 10,
+          customPlaylistUrl: data.customPlaylistUrl,
+          excludeSeedKeys: data.excludeSeedKeys,
+        },
+        socket.id
+      );
+    }
+  );
+
+  socket.on('game:gts_guess', (data: { roomId: string; guess: string }) => {
+    const roomId = data?.roomId?.trim().toLowerCase();
+    const room = roomId ? roomManager.getRoom(roomId) : undefined;
+    if (!room || typeof data?.guess !== 'string') return;
+
+    const sender = room.users.find((u) => u.socketId === socket.id);
+    if (!sender) return;
+
+    const trimmed = data.guess.trim().slice(0, 140);
+    if (!trimmed) return;
+
+    const res = gameManager.submitGtsGuess(room, sender, trimmed);
+    socket.emit('game:gts_guess_result', res);
+  });
+
+  socket.on('game:gts_skip_round', (data: { roomId: string }) => {
+    const roomId = data?.roomId?.trim().toLowerCase();
+    const room = roomId ? roomManager.getRoom(roomId) : undefined;
+    if (!room) return;
+    if (!roomManager.hasControlPermission(room, socket.id)) {
+      socket.emit('game:error', { message: 'Only the host can skip rounds in Host Only mode.' });
+      return;
+    }
+    gameManager.skipGtsRound(room);
+  });
+
+  socket.on('game:end', (data: { roomId: string }) => {
+    const roomId = data?.roomId?.trim().toLowerCase();
+    const room = roomId ? roomManager.getRoom(roomId) : undefined;
+    if (!room) return;
+    if (!roomManager.hasControlPermission(room, socket.id)) {
+      socket.emit('game:error', { message: 'Only the host can end games in Host Only mode.' });
+      return;
+    }
+    gameManager.endGame(room);
   });
 });
 
