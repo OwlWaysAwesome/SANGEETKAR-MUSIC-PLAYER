@@ -75,11 +75,11 @@ const Lobby: React.FC = () => {
     return () => window.clearInterval(timer);
   }, []);
 
-  // Register Tier 2 Smoked Obsidian Liquid Glass surfaces with the WebGL2 engine
+  // Register synchronized WebGL2 optical liquid glass surfaces
   const profileSlab = useGlassSlab<HTMLButtonElement>({
     id: 'profile-capsule',
     controllerRef: glassControllerRef,
-    style: 'smoked',
+    style: 'profile',
     radius: 999,
     order: 12,
     active: Boolean(identity),
@@ -113,8 +113,8 @@ const Lobby: React.FC = () => {
     const ny = (ry / rect.height - 0.5) * 2;
     el.style.setProperty('--cta-x', `${rx.toFixed(1)}px`);
     el.style.setProperty('--cta-y', `${ry.toFixed(1)}px`);
-    el.style.setProperty('--mag-x', `${(nx * 2.5).toFixed(2)}px`);
-    el.style.setProperty('--mag-y', `${(ny * 1.6).toFixed(2)}px`);
+    el.style.setProperty('--mag-x', `${(nx * 2.4).toFixed(2)}px`);
+    el.style.setProperty('--mag-y', `${(ny * 1.5).toFixed(2)}px`);
   };
 
   const handleCtaPointerLeave = () => {
@@ -165,10 +165,11 @@ const Lobby: React.FC = () => {
 
   const hasValidInput = Boolean(extractRoomCode(roomInput));
   const inputActive = isInputFocused || hasValidInput;
+  const avatarInitial = identity ? identity.username.slice(0, 1).toUpperCase() : 'O';
 
   return (
     <div
-      className="lobby-editorial h-[100dvh] w-full relative overflow-hidden select-none bg-[#06070c]"
+      className="lobby-editorial h-[100dvh] w-full relative overflow-hidden select-none bg-[#08090f]"
       style={
         {
           '--lobby-glow': activeArtwork.glowHex,
@@ -176,7 +177,7 @@ const Lobby: React.FC = () => {
         } as React.CSSProperties
       }
     >
-      {/* Graceful darkroom veiled artwork fallback when WebGL2 is unavailable */}
+      {/* Graceful veiled artwork fallback when WebGL2 is unavailable */}
       {!webglReady && (
         <div
           aria-hidden="true"
@@ -189,8 +190,8 @@ const Lobby: React.FC = () => {
               className="absolute inset-[-12%] bg-cover bg-center transition-opacity duration-[4000ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
               style={{
                 backgroundImage: `url(${art.src})`,
-                opacity: idx === activeArtworkIndex ? 0.56 : 0,
-                filter: 'blur(44px) saturate(140%) brightness(0.68)',
+                opacity: idx === activeArtworkIndex ? 0.62 : 0,
+                filter: 'blur(42px) saturate(138%) brightness(0.74)',
                 transform: 'scale(1.18)',
               }}
             />
@@ -199,25 +200,25 @@ const Lobby: React.FC = () => {
             className="absolute inset-0"
             style={{
               background:
-                'radial-gradient(ellipse 56% 52% at 68% 45%, transparent 0%, rgba(6, 7, 12, 0.72) 66%, rgba(5, 6, 10, 0.94) 100%)',
+                'radial-gradient(ellipse 68% 66% at 50% 50%, transparent 20%, rgba(8, 9, 15, 0.56) 100%)',
             }}
           />
         </div>
       )}
 
-      {/* Living Darkroom Art Stage & Two-Tier Optical Liquid Glass WebGL2 Canvas */}
+      {/* Unified Live Background FBO & Synchronized Optical Liquid Glass Canvas */}
       <LiquidGlassStage
         activeIndex={activeArtworkIndex}
         controllerRef={glassControllerRef}
         onWebGLStatus={setWebglReady}
       />
 
-      {/* Locked Single-Viewport 100dvh Editorial Sanctuary */}
-      <div className="relative z-10 h-full w-full max-w-[1320px] mx-auto px-5 sm:px-9 lg:px-14 flex flex-col justify-between">
+      {/* Locked Single-Viewport 100dvh Flagship Music Sanctuary */}
+      <div className="relative z-10 h-full w-full max-w-[1280px] mx-auto px-5 sm:px-9 lg:px-14 flex flex-col justify-between">
         {/* 1. Floating Weightless Top Bar */}
         <header className="lobby-reveal-chrome pt-4 sm:pt-6 lg:pt-7 pb-1 flex items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-2.5 text-white">
-            <AudioWaveMark className="w-[22px] h-[19px] text-white drop-shadow-[0_2px_12px_rgba(0,0,0,0.55)]" />
+            <AudioWaveMark className="w-[22px] h-[20px] text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.35)]" />
             <span className="text-[16px] sm:text-[17px] font-semibold tracking-[-0.02em] text-white lobby-copy-shadow">
               Sangeetkar
             </span>
@@ -238,58 +239,74 @@ const Lobby: React.FC = () => {
                 id="lobby-profile-capsule"
                 onClick={() => setShowProfileModal(true)}
                 {...profileSlab.bindHover}
-                className={`group flex items-center gap-2.5 pl-2.5 pr-3.5 py-1.5 rounded-full cursor-pointer transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-[1px] active:scale-[0.97] ${
-                  webglReady ? 'bg-transparent' : 'lobby-fallback-smoked'
+                className={`group flex items-center gap-2.5 pl-1.5 pr-3.5 py-1.5 rounded-full cursor-pointer transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-[1px] active:scale-[0.97] ${
+                  webglReady ? 'bg-transparent' : 'lobby-fallback-profile'
                 }`}
                 title="Change display name"
               >
-                {identity.avatar ? (
-                  <img
-                    src={identity.avatar}
-                    alt={identity.username}
-                    className="w-5 h-5 rounded-full object-cover ring-1 ring-white/30"
-                  />
-                ) : (
+                {/* Luminous gradient monogram avatar orb + subtle online status pulse */}
+                <span className="relative inline-flex shrink-0">
+                  {identity.avatar ? (
+                    <img
+                      src={identity.avatar}
+                      alt={identity.username}
+                      className="w-7 h-7 rounded-full object-cover ring-1 ring-white/45"
+                    />
+                  ) : (
+                    <span
+                      className="w-7 h-7 rounded-full flex items-center justify-center text-[11.5px] font-semibold text-white ring-1 ring-white/45 shadow-[inset_0_1px_2px_rgba(255,255,255,0.55)]"
+                      style={{
+                        background: `linear-gradient(135deg, color-mix(in srgb, ${identity.avatarColor} 78%, #ffffff) 0%, ${identity.avatarColor} 56%, color-mix(in srgb, ${identity.avatarColor} 70%, #0b0c18) 100%)`,
+                      }}
+                      aria-hidden="true"
+                    >
+                      {avatarInitial}
+                    </span>
+                  )}
                   <span
-                    className="w-2.5 h-2.5 rounded-full shrink-0 ring-2 ring-white/25"
-                    style={{
-                      backgroundColor: identity.avatarColor,
-                      boxShadow: `0 0 10px ${identity.avatarColor}`,
-                    }}
+                    className="absolute -bottom-0.5 -right-0.5 flex h-2.5 w-2.5 items-center justify-center"
                     aria-hidden="true"
-                  />
-                )}
-                <span className="text-[13px] font-medium text-white max-w-[120px] truncate tracking-[-0.005em]">
+                  >
+                    <span className="lobby-live-pulse absolute inline-flex h-full w-full rounded-full bg-emerald-300/80" />
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400 ring-[1.5px] ring-[#0c0e18]" />
+                  </span>
+                </span>
+
+                <span className="text-[13.5px] font-medium text-white max-w-[120px] truncate tracking-[-0.01em]">
                   {identity.username}
                 </span>
                 <Pencil
-                  className="w-3.5 h-3.5 text-white/60 group-hover:text-white transition-colors duration-200"
-                  strokeWidth={1.8}
+                  className="w-3.5 h-3.5 text-white/75 group-hover:text-white transition-colors duration-200"
+                  strokeWidth={1.9}
                 />
               </button>
             )}
           </div>
         </header>
 
-        {/* 2. Asymmetric Editorial Hero & Pure Optical Crystal Acoustic Lens */}
+        {/* 2. Asymmetric Geometric Sans Hero & Pure Optical Crystal Acoustic Lens */}
         <main className="flex-1 min-h-0 flex items-center py-2 sm:py-4">
-          <div className="w-full grid grid-cols-1 lg:grid-cols-[1.18fr_0.82fr] items-center gap-5 sm:gap-7 lg:gap-12">
-            {/* Left Side: Generous Negative Space & Sculptural Serif Headline */}
-            <div className="lobby-hero-aura flex flex-col items-start text-left max-w-[580px]">
-              <h1 className="lobby-serif lobby-headline-shadow text-[clamp(3.05rem,7.6vw,6.2rem)] text-white select-text">
+          <div className="w-full grid grid-cols-1 lg:grid-cols-[1.15fr_0.85fr] items-center gap-5 sm:gap-7 lg:gap-12">
+            {/* Left Side: Clean Modern Geometric Sans Display Headline (Zero Serif, Zero Italics) */}
+            <div className="flex flex-col items-start text-left max-w-[560px]">
+              <h1 className="lobby-display lobby-headline-shadow text-[clamp(2.7rem,6vw,4.95rem)] select-text">
                 <span className="lobby-line-mask">
-                  <span className="lobby-reveal-line-1">Listen together,</span>
+                  <span className="lobby-reveal-line-1 font-semibold text-white">
+                    Listen together,
+                  </span>
                 </span>
                 <span className="lobby-line-mask">
-                  <span className="lobby-reveal-line-2 italic text-white/95">in real time.</span>
+                  <span className="lobby-reveal-line-2 font-light text-white/[0.78]">
+                    in real time.
+                  </span>
                 </span>
               </h1>
-              <p className="lobby-reveal-sub lobby-copy-shadow text-[14px] sm:text-[15.5px] lg:text-[16px] font-normal text-white/88 mt-3.5 sm:mt-5 max-w-[440px] leading-[1.62] tracking-[-0.005em]">
+              <p className="lobby-reveal-sub lobby-copy-shadow text-[14.5px] sm:text-[15px] font-normal text-white/[0.76] mt-4 sm:mt-5 max-w-[44ch] leading-[1.6] tracking-[-0.005em]">
                 Ad-free synchronized listening rooms. Share one link and scrub, queue, and react together from anywhere.
               </p>
             </div>
 
-            {/* Right Side: Floating Pure Optical Crystal Acoustic Lens */}
+            {/* Right Side: Weightless Pure Optical Crystal Acoustic Lens */}
             <div className="w-full flex items-center justify-center lg:justify-end">
               <AcousticGlassPrism
                 controllerRef={glassControllerRef}
@@ -299,37 +316,37 @@ const Lobby: React.FC = () => {
           </div>
         </main>
 
-        {/* 3. Lower Stage: Hi-Fi Smoked Obsidian Liquid Glass Transport Console Dock */}
+        {/* 3. Lower Stage: Compact, Precision-Proportioned Hi-Fi Listening Deck (660px max) */}
         <section
           aria-label="Listening room controls"
-          className="lobby-reveal-dock shrink-0 pb-2.5 sm:pb-3.5"
+          className="lobby-reveal-dock shrink-0 pb-2.5 sm:pb-3.5 flex justify-center"
         >
           <div
             ref={consoleDockSlab.ref}
             id="lobby-console-dock"
             {...consoleDockSlab.bindHover}
-            className={`w-full rounded-[24px] sm:rounded-[28px] p-3.5 sm:p-5 flex flex-col ${
+            className={`w-full max-w-[632px] rounded-[24px] sm:rounded-[28px] p-3.5 sm:p-4 flex flex-col ${
               webglReady ? 'bg-transparent' : 'lobby-fallback-smoked'
             }`}
           >
-            {/* Top Row: Primary Alabaster Transport Pill + Recessed Dark-Crystal Join Bar */}
-            <div className="grid grid-cols-1 md:grid-cols-[auto_1fr] items-center gap-3 sm:gap-4">
+            {/* Top Row: Pure-White Play Pill + Compact Symmetrical Join Input (~340px) */}
+            <div className="flex flex-col sm:flex-row items-center gap-3">
               <button
                 ref={ctaButtonRef}
                 type="button"
                 id="lobby-start-room-btn"
                 onClick={(e) => {
-                  glassControllerRef.current?.triggerRipple(e.clientX, e.clientY, 0.86);
+                  glassControllerRef.current?.triggerRipple(e.clientX, e.clientY, 0.84);
                   void createRoom();
                 }}
                 onPointerMove={handleCtaPointerMove}
                 onPointerLeave={handleCtaPointerLeave}
                 disabled={isCreating || needsNickname}
-                className="lobby-alabaster-cta w-full md:w-auto h-[48px] sm:h-[52px] px-6 sm:px-7 rounded-full font-semibold text-[14.5px] sm:text-[15px] tracking-[-0.012em] flex items-center justify-center gap-3 cursor-pointer shrink-0 disabled:opacity-45 disabled:cursor-not-allowed"
+                className="lobby-alabaster-cta w-full sm:w-auto h-[48px] sm:h-[50px] px-6 rounded-full font-semibold text-[14.5px] tracking-[-0.012em] flex items-center justify-center gap-2.5 cursor-pointer shrink-0 disabled:opacity-45 disabled:cursor-not-allowed"
               >
                 {isCreating ? (
                   <>
-                    <Loader2 className="w-[17px] h-[17px] animate-spin relative z-10" />
+                    <Loader2 className="w-[16px] h-[16px] animate-spin relative z-10" />
                     <span className="relative z-10">Opening room…</span>
                   </>
                 ) : (
@@ -340,7 +357,7 @@ const Lobby: React.FC = () => {
                     >
                       <Play className="w-3 h-3 fill-[#0b0c12] text-[#0b0c12] translate-x-[0.5px]" />
                     </span>
-                    <span className="relative z-10">Start a Listening Room</span>
+                    <span className="relative z-10 whitespace-nowrap">Start a Listening Room</span>
                   </>
                 )}
               </button>
@@ -352,7 +369,7 @@ const Lobby: React.FC = () => {
                   joinRoom(roomInput);
                 }}
                 {...inputSlab.bindHover}
-                className={`w-full h-[48px] sm:h-[52px] rounded-full p-1.5 pl-5 flex items-center gap-2.5 transition-all duration-300 ${
+                className={`w-full sm:flex-1 h-[48px] sm:h-[50px] rounded-full p-1.5 pl-4 flex items-center gap-2 transition-all duration-300 ${
                   webglReady ? 'bg-transparent' : 'lobby-fallback-recessed'
                 }`}
               >
@@ -365,30 +382,32 @@ const Lobby: React.FC = () => {
                   onBlur={() => setIsInputFocused(false)}
                   placeholder="Paste room code or invite link"
                   aria-label="Paste room code or invite link"
-                  className="flex-1 min-w-0 bg-transparent text-[14px] text-white placeholder:text-white/70 focus:outline-none focus-visible:outline-none tabular-nums tracking-[-0.005em] select-text"
+                  className={`flex-1 min-w-0 bg-transparent text-[13.5px] text-white placeholder:text-white/68 focus:outline-none focus-visible:outline-none select-text ${
+                    roomInput ? 'lobby-code-font tracking-[0.02em]' : 'tracking-[-0.005em]'
+                  }`}
                 />
                 <button
                   id="lobby-join-room-submit"
                   type="submit"
                   disabled={!hasValidInput}
                   aria-label="Join room"
-                  className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center shrink-0 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer disabled:cursor-not-allowed ${
+                  className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer disabled:cursor-not-allowed ${
                     hasValidInput
-                      ? 'bg-white text-[#0b0c12] shadow-[0_6px_20px_-4px_rgba(255,255,255,0.6)] hover:scale-[1.04] active:scale-[0.95]'
+                      ? 'bg-white text-[#0b0c12] shadow-[0_4px_16px_-2px_rgba(255,255,255,0.55)] hover:scale-[1.04] active:scale-[0.95]'
                       : inputActive
                         ? 'bg-white/24 text-white'
                         : 'bg-white/12 text-white/72'
                   }`}
                 >
-                  <ArrowRight className="w-[17px] h-[17px]" strokeWidth={2} />
+                  <ArrowRight className="w-[16px] h-[16px]" strokeWidth={2} />
                 </button>
               </form>
             </div>
 
-            {/* Bottom Row: Recent Rooms Audio Strip */}
+            {/* Bottom Row: Compact Recent Rooms Audio Strip */}
             {recentRooms.length > 0 && (
-              <div className="mt-3.5 pt-3.5 border-t border-white/[0.12] flex flex-wrap items-center gap-x-3 gap-y-2">
-                <span className="text-[12px] font-medium tracking-[0.015em] text-white/80 shrink-0 pl-1">
+              <div className="mt-3 pt-3 border-t border-white/[0.12] flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-1">
+                <span className="text-[12px] font-medium tracking-[0.01em] text-white/75 shrink-0">
                   Recent rooms
                 </span>
                 <div className="flex flex-wrap items-center gap-2">
@@ -409,20 +428,20 @@ const Lobby: React.FC = () => {
         </section>
 
         {/* 4. Anchored Capability Footer Inside 100dvh Safe Area */}
-        <footer className="lobby-reveal-chrome pt-1 pb-[max(0.95rem,env(safe-area-inset-bottom))] flex flex-col sm:flex-row items-center justify-center gap-x-3.5 gap-y-0.5 text-[11.5px] sm:text-[12px] tracking-[0.01em] text-white/78 lobby-copy-shadow shrink-0 text-center">
+        <footer className="lobby-reveal-chrome pt-1 pb-[max(0.95rem,env(safe-area-inset-bottom))] flex flex-col sm:flex-row items-center justify-center gap-x-3.5 gap-y-0.5 text-[11.5px] sm:text-[12px] tracking-[0.01em] text-white/[0.62] lobby-copy-shadow shrink-0 text-center">
           <span>Clock-synced playback</span>
-          <span aria-hidden="true" className="hidden sm:inline text-white/45">
+          <span aria-hidden="true" className="hidden sm:inline text-white/40">
             ·
           </span>
           <span>YouTube, Spotify &amp; Apple Music links</span>
-          <span aria-hidden="true" className="hidden sm:inline text-white/45">
+          <span aria-hidden="true" className="hidden sm:inline text-white/40">
             ·
           </span>
           <span>Synced lyrics &amp; live reactions</span>
         </footer>
       </div>
 
-      {/* One-time Guest Nickname Modal (Zero Discord / Social Clutter) */}
+      {/* One-time Guest Nickname Modal */}
       {needsNickname && (
         <GuestNameModal
           title="Choose a nickname"

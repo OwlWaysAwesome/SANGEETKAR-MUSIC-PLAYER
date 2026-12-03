@@ -44,7 +44,7 @@ const RecentRoomChip: React.FC<RecentRoomChipProps> = ({
         <span className="lobby-token-eq-bar lobby-token-eq-2 w-[2px] h-full rounded-full bg-white/90 group-hover:bg-white" />
         <span className="lobby-token-eq-bar lobby-token-eq-3 w-[2px] h-full rounded-full bg-white/75 group-hover:bg-white" />
       </span>
-      <span className="tabular-nums">{code}</span>
+      <span className="lobby-code-font tabular-nums">{code}</span>
     </button>
   );
 };
