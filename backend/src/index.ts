@@ -1290,6 +1290,10 @@ io.on('connection', (socket: Socket) => {
 
     const room = roomManager.ensureRoom(roomId, socket.id);
     if (!roomManager.hasControlPermission(room, socket.id)) return;
+    if (gameManager.isGuessTheSongActive(roomId)) {
+      socket.emit('game:error', { message: 'Cannot add songs while Guess the Song is in progress.' });
+      return;
+    }
 
     const sender = room.users.find((u) => u.socketId === socket.id);
     const newItem = normalizeQueueItem(data.item, sender?.username);
@@ -1324,6 +1328,10 @@ io.on('connection', (socket: Socket) => {
 
     const room = roomManager.ensureRoom(roomId, socket.id);
     if (!roomManager.hasControlPermission(room, socket.id)) return;
+    if (gameManager.isGuessTheSongActive(roomId)) {
+      socket.emit('game:error', { message: 'Cannot add songs while Guess the Song is in progress.' });
+      return;
+    }
 
     const sender = room.users.find((u) => u.socketId === socket.id);
     const newItems = data.items.slice(0, 100).map((it) => normalizeQueueItem(it, sender?.username));
@@ -1596,6 +1604,10 @@ io.on('connection', (socket: Socket) => {
       const roomId = data?.roomId?.trim().toLowerCase();
       const room = roomId ? roomManager.getRoom(roomId) : undefined;
       if (!room) return;
+      if (gameManager.isGuessTheSongActive(roomId)) {
+        socket.emit('game:error', { message: 'Cannot add songs while Guess the Song is in progress.' });
+        return;
+      }
 
       const sender = room.users.find((u) => u.socketId === socket.id);
       if (!sender) return;
@@ -1703,6 +1715,10 @@ io.on('connection', (socket: Socket) => {
     const roomId = data?.roomId?.trim().toLowerCase();
     const room = roomId ? roomManager.getRoom(roomId) : undefined;
     if (!room || room.allowGuestControl || !data?.suggestionId) return;
+    if (gameManager.isGuessTheSongActive(roomId)) {
+      socket.emit('game:error', { message: 'Cannot add songs while Guess the Song is in progress.' });
+      return;
+    }
 
     const sender = room.users.find((u) => u.socketId === socket.id);
     if (!sender) return;
@@ -1731,6 +1747,10 @@ io.on('connection', (socket: Socket) => {
       const roomId = data?.roomId?.trim().toLowerCase();
       const room = roomId ? roomManager.getRoom(roomId) : undefined;
       if (!room || !data?.suggestionId || !roomManager.isRoomHost(room, socket.id)) return;
+      if (gameManager.isGuessTheSongActive(roomId)) {
+        socket.emit('game:error', { message: 'Cannot add songs while Guess the Song is in progress.' });
+        return;
+      }
 
       const suggestion = room.suggestions.find((s) => s.id === data.suggestionId);
       if (!suggestion) return;

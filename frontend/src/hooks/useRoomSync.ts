@@ -36,6 +36,8 @@ interface UseRoomSyncOptions {
   identity: ActiveIdentity | null;
   directStreamAvailable: boolean;
   maskMediaMetadata?: boolean;
+  /** Multiplier 0..1 applied smoothly on top of the user's volume (e.g. 0.25 during games) */
+  volumeScale?: number;
   onForceDisconnect: (reason: string) => void;
   onToast: (message: string, type?: 'success' | 'error' | 'info' | 'warning', duration?: number, avatar?: string) => void;
 }
@@ -45,6 +47,7 @@ export function useRoomSync({
   identity,
   directStreamAvailable,
   maskMediaMetadata = false,
+  volumeScale = 1,
   onForceDisconnect,
   onToast,
 }: UseRoomSyncOptions) {
@@ -78,10 +81,12 @@ export function useRoomSync({
     synced: false,
   });
 
-  // Volume & Mute
+  // Volume & Mute (with smooth ducking scale for background music during games)
   const [volume, setVolumeState] = useState<number>(() => loadSavedVolume());
   const [isMuted, setIsMuted] = useState(false);
   const preMuteVolumeRef = useRef<number>(volume || 80);
+  const currentScaleRef = useRef<number>(Math.min(1, Math.max(0, volumeScale)));
+  const volumeRampRafRef = useRef<number | null>(null);
 
   // Dual-Engine Refs: HTML5 <audio> (authenticated direct proxy) + YouTube IFrame Audio Engine
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -129,6 +134,18 @@ export function useRoomSync({
   useEffect(() => { volumeRef.current = volume; }, [volume]);
   useEffect(() => { isMutedRef.current = isMuted; }, [isMuted]);
 
+  const applyEffectiveVolume = useCallback((vol: number, muted: boolean, scale: number) => {
+    const effective = muted ? 0 : Math.min(100, Math.max(0, vol * scale));
+    const audio = audioRef.current;
+    if (audio) {
+      audio.volume = effective / 100;
+    }
+    if (ytControllerRef.current) {
+      ytControllerRef.current.setVolume(Math.round(effective));
+      ytControllerRef.current.setMuted(muted);
+    }
+  }, []);
+
   // Initialize silent transition keepalive once per room mount
   useEffect(() => {
     const ka = new BackgroundAudioKeepalive();
@@ -142,17 +159,52 @@ export function useRoomSync({
   // Subscribe to NTP clock & socket connection stats
   useEffect(() => subscribeClockStats(setClockStats), []);
 
-  // Apply volume & mute to BOTH engines
+  // Apply manual volume & mute changes immediately using current ducking scale
   useEffect(() => {
-    const audio = audioRef.current;
-    if (audio) {
-      audio.volume = isMuted ? 0 : Math.min(1, Math.max(0, volume / 100));
+    applyEffectiveVolume(volume, isMuted, currentScaleRef.current);
+  }, [volume, isMuted, applyEffectiveVolume]);
+
+  // Smoothly ramp volumeScale when games commence or end (~500ms gentle fade)
+  useEffect(() => {
+    const targetScale = Math.min(1, Math.max(0, volumeScale));
+    const startScale = currentScaleRef.current;
+
+    if (volumeRampRafRef.current !== null) {
+      cancelAnimationFrame(volumeRampRafRef.current);
+      volumeRampRafRef.current = null;
     }
-    if (ytControllerRef.current) {
-      ytControllerRef.current.setVolume(volume);
-      ytControllerRef.current.setMuted(isMuted);
+
+    if (Math.abs(targetScale - startScale) < 0.01) {
+      currentScaleRef.current = targetScale;
+      applyEffectiveVolume(volumeRef.current, isMutedRef.current, targetScale);
+      return;
     }
-  }, [volume, isMuted]);
+
+    const durationMs = 520;
+    const startTime = performance.now();
+
+    const step = (now: number) => {
+      const t = Math.min(1, (now - startTime) / durationMs);
+      const eased = 1 - Math.pow(1 - t, 3);
+      const nextScale = startScale + (targetScale - startScale) * eased;
+      currentScaleRef.current = nextScale;
+      applyEffectiveVolume(volumeRef.current, isMutedRef.current, nextScale);
+
+      if (t < 1) {
+        volumeRampRafRef.current = requestAnimationFrame(step);
+      } else {
+        volumeRampRafRef.current = null;
+      }
+    };
+
+    volumeRampRafRef.current = requestAnimationFrame(step);
+    return () => {
+      if (volumeRampRafRef.current !== null) {
+        cancelAnimationFrame(volumeRampRafRef.current);
+        volumeRampRafRef.current = null;
+      }
+    };
+  }, [volumeScale, applyEffectiveVolume]);
 
   const setVolume = useCallback((val: number) => {
     const clamped = Math.min(100, Math.max(0, Math.round(val)));
@@ -284,7 +336,7 @@ export function useRoomSync({
 
     const ctrl = new YouTubeAudioController(container, {
       onReady: () => {
-        ctrl.setVolume(volumeRef.current);
+        ctrl.setVolume(Math.round(volumeRef.current * currentScaleRef.current));
         ctrl.setMuted(isMutedRef.current);
       },
       onPlaying: () => {
@@ -364,7 +416,7 @@ export function useRoomSync({
       },
     });
 
-    ctrl.setVolume(volumeRef.current);
+    ctrl.setVolume(Math.round(volumeRef.current * currentScaleRef.current));
     ctrl.setMuted(isMutedRef.current);
     ytControllerRef.current = ctrl;
     return ctrl;

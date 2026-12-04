@@ -103,6 +103,8 @@ const GlobleGlobeCanvas: React.FC<GlobleGlobeCanvasProps> = ({
 
   const guessesMapRef = useRef<Map<string, GlobleGuess>>(new Map());
   const guessesListRef = useRef<GlobleGuess[]>(guesses);
+  const kickLoopRef = useRef<() => void>(() => {});
+  const lastHoverCheckRef = useRef<number>(0);
 
   useEffect(() => {
     const map = new Map<string, GlobleGuess>();
@@ -112,6 +114,7 @@ const GlobleGlobeCanvas: React.FC<GlobleGlobeCanvasProps> = ({
     guessesMapRef.current = map;
     guessesListRef.current = guesses;
     stateRef.current.needsDraw = true;
+    kickLoopRef.current();
   }, [guesses]);
 
   // Trigger smooth spherical rotation toward newly guessed or duplicate country
@@ -137,6 +140,7 @@ const GlobleGlobeCanvas: React.FC<GlobleGlobeCanvasProps> = ({
     }
 
     st.needsDraw = true;
+    kickLoopRef.current();
   }, [focusTarget]);
 
   // Also trigger emerald pulse if solvedCode changes without explicit focusTarget
@@ -144,6 +148,7 @@ const GlobleGlobeCanvas: React.FC<GlobleGlobeCanvasProps> = ({
     if (!solvedCode) {
       stateRef.current.pulseCoord = null;
       stateRef.current.needsDraw = true;
+      kickLoopRef.current();
     }
   }, [solvedCode]);
 
@@ -167,6 +172,7 @@ const GlobleGlobeCanvas: React.FC<GlobleGlobeCanvasProps> = ({
       stateRef.current.width = size;
       stateRef.current.height = size;
       stateRef.current.needsDraw = true;
+      kickLoopRef.current();
     };
 
     updateSize();
@@ -401,16 +407,11 @@ const GlobleGlobeCanvas: React.FC<GlobleGlobeCanvasProps> = ({
     };
 
     const stSnapshot = stateRef.current;
-    // Start initial render + keep checking when state marks needsDraw
+    kickLoopRef.current = kickLoop;
     kickLoop();
-    const watchId = window.setInterval(() => {
-      if (stSnapshot.needsDraw && stSnapshot.rafId === null) {
-        kickLoop();
-      }
-    }, 32);
 
     return () => {
-      window.clearInterval(watchId);
+      kickLoopRef.current = () => {};
       ro.disconnect();
       if (stSnapshot.rafId !== null) {
         cancelAnimationFrame(stSnapshot.rafId);
@@ -421,6 +422,7 @@ const GlobleGlobeCanvas: React.FC<GlobleGlobeCanvasProps> = ({
 
   const wakeDraw = () => {
     stateRef.current.needsDraw = true;
+    kickLoopRef.current();
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -480,8 +482,11 @@ const GlobleGlobeCanvas: React.FC<GlobleGlobeCanvasProps> = ({
       return;
     }
 
-    // Desktop hover inspection over guessed countries
+    // Desktop hover inspection over guessed countries (throttled to ~18Hz to keep pointer movement silky)
     if (e.pointerType === 'mouse' && guessesListRef.current.length > 0) {
+      const now = performance.now();
+      if (now - lastHoverCheckRef.current < 55) return;
+      lastHoverCheckRef.current = now;
       const canvas = canvasRef.current;
       if (!canvas) return;
       const rect = canvas.getBoundingClientRect();
@@ -654,4 +659,4 @@ const GlobleGlobeCanvas: React.FC<GlobleGlobeCanvasProps> = ({
   );
 };
 
-export default GlobleGlobeCanvas;
+export default React.memo(GlobleGlobeCanvas);

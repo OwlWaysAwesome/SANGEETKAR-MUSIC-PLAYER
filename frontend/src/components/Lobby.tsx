@@ -6,7 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from './Toast';
 import GuestNameModal from './GuestNameModal';
 import AudioWaveMark from './lobby/AudioWaveMark';
-import VinylDisc3D from './lobby/VinylDisc3D';
+import SculpturalVinylHero from './lobby/SculpturalVinylHero';
 import RecentRoomChip from './lobby/RecentRoomChip';
 
 const RECENT_ROOMS_KEY = 'sangeetkar_recent_rooms';
@@ -109,13 +109,12 @@ const Lobby: React.FC = () => {
         </span>
       </div>
 
-      {/* Layer 3: Interactive 3D Three.js + GLSL Anisotropic Vinyl Disc */}
+      {/* Layer 3: Static Sculptural Vinyl Disc Artwork (Zero WebGL) */}
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-x-0 top-[7.5vh] sm:top-[11vh] lg:top-[11.5vh] z-[2] flex justify-center"
       >
-        <VinylDisc3D
-          interactive
+        <SculpturalVinylHero
           bokeh
           className="w-[216px] h-[216px] sm:w-[356px] sm:h-[356px] lg:w-[464px] lg:h-[464px] xl:w-[504px] xl:h-[504px]"
         />

@@ -50,10 +50,35 @@ import {
 
 const GLOBLE_TOTAL_ROUNDS = 3;
 const GLOBLE_MAX_GUESSES = 10;
+const GLOBLE_ROUND_DURATION_MS = 3 * 60 * 1000; // 3 minutes per Globle round
+const GAME_COUNTDOWN_DURATION_MS = 3_000; // 3-2-1 countdown before any game begins
 
 const GTS_ROUND_DURATION_MS = 25_000;
 const GTS_REVEAL_DURATION_MS = 5_000;
 const GTS_START_LEAD_MS = 450;
+
+/**
+ * Non-linear time bonus curve for Guess the Song:
+ * - Fast answers under 3 seconds earn a substantial extra reflex bonus
+ * - As guessing time increases, the time bonus decays steeply and becomes minimal late in the round
+ */
+function computeGtsSpeedBonus(
+  elapsedMs: number,
+  roundDurationMs: number
+): { speedBonus: number; isLightning: boolean } {
+  const safeDuration = Math.max(1000, roundDurationMs);
+  const clampedElapsed = Math.max(0, Math.min(safeDuration, elapsedMs));
+  const remainingRatio = Math.max(0, Math.min(1, (safeDuration - clampedElapsed) / safeDuration));
+  const baseCurve = 100 * Math.pow(remainingRatio, 2.5);
+  const isLightning = clampedElapsed <= 3000;
+  const lightningExtra = isLightning
+    ? 25 + 50 * Math.pow(1 - clampedElapsed / 3000, 1.2)
+    : 0;
+  return {
+    speedBonus: Math.round(baseCurve + lightningExtra),
+    isLightning,
+  };
+}
 
 interface InternalGloblePlayerBoard {
   user: GamePlayerRef;
@@ -66,6 +91,7 @@ interface InternalGloblePlayerBoard {
 
 interface InternalGlobleState {
   type: 'globle';
+  sessionId: string;
   phase: GloblePhase;
   roundNumber: number; // 1..3
   totalRounds: number;
@@ -76,6 +102,12 @@ interface InternalGlobleState {
   roundFinalized: boolean;
   matchFinalized: boolean;
   startedAt: number;
+  countdownEndsServerTime?: number;
+  roundEndsServerTime?: number;
+  roundDurationMs: number;
+  timedOut: boolean;
+  countdownTimer: ReturnType<typeof setTimeout> | null;
+  roundTimer: ReturnType<typeof setTimeout> | null;
 }
 
 interface InternalGtsPreparedRound {
@@ -90,7 +122,7 @@ interface InternalGtsPreparedRound {
 interface InternalGtsState {
   type: 'guess_the_song';
   sessionId: string;
-  phase: 'loading' | 'playing' | 'reveal' | 'finished';
+  phase: 'loading' | 'countdown' | 'playing' | 'reveal' | 'finished';
   poolId: GtsPoolId;
   poolLabel: string;
   difficulty: GtsDifficulty;
@@ -101,10 +133,14 @@ interface InternalGtsState {
   roundIndex: number; // 1-based once started
   totalRounds: number;
   currentRound: InternalGtsPreparedRound | null;
+  pendingFirstRound: InternalGtsPreparedRound | null;
   nextPreloadPromise: Promise<InternalGtsPreparedRound | null> | null;
   nextPreloaded: InternalGtsPreparedRound | null;
+  usedDedupKeys: Set<string>;
+  advancingRound: boolean;
   roundStartServerTime: number;
   roundDurationMs: number;
+  countdownEndsServerTime?: number;
   revealEndsServerTime?: number;
   playerStatuses: Map<string, GtsPlayerRoundStatus>;
   statusFeed: GtsStatusChip[];
@@ -116,8 +152,10 @@ interface InternalGtsState {
   roundHistory: GtsRoundHistoryEntry[];
   roundScores: Record<string, number>;
   startedAt: number;
+  countdownTimer: ReturnType<typeof setTimeout> | null;
   roundTimer: ReturnType<typeof setTimeout> | null;
   revealTimer: ReturnType<typeof setTimeout> | null;
+  earlyRevealTimer: ReturnType<typeof setTimeout> | null;
 }
 
 type InternalActiveGame = InternalGlobleState | InternalGtsState;
@@ -293,6 +331,12 @@ export class GameManager {
         playerProgress: Array.from(progressMap.values()),
         standings: sortedStandings,
         startedAt: active.startedAt,
+        countdownEndsServerTime:
+          active.phase === 'countdown' ? active.countdownEndsServerTime : undefined,
+        roundEndsServerTime:
+          active.phase === 'playing' ? active.roundEndsServerTime : undefined,
+        roundDurationMs: active.roundDurationMs,
+        timedOut: active.timedOut || undefined,
       };
 
       // Strictly per-viewer reveal: only show the country to THIS player once they finish/reveal
@@ -334,6 +378,7 @@ export class GameManager {
     }
 
     // Guess the Song client projection — strict anti-cheat masking
+    const isCountdown = active.phase === 'countdown';
     const isReveal = active.phase === 'reveal';
     const isPlaying = active.phase === 'playing';
     const isFinished = active.phase === 'finished';
@@ -375,9 +420,13 @@ export class GameManager {
       clipStartOffsetSec: currentAudio?.clipStartOffsetSec ?? 0,
       roundStartServerTime: active.roundStartServerTime,
       roundDurationMs: active.roundDurationMs,
+      countdownEndsServerTime: isCountdown ? active.countdownEndsServerTime : undefined,
       revealEndsServerTime: isReveal ? active.revealEndsServerTime : undefined,
-      nextPreloadAudioUrl:
-        isReveal && active.nextPreloaded ? active.nextPreloaded.audio.audioUrl : null,
+      nextPreloadAudioUrl: isCountdown
+        ? active.pendingFirstRound?.audio.audioUrl ?? null
+        : isReveal && active.nextPreloaded
+        ? active.nextPreloaded.audio.audioUrl
+        : null,
       choices:
         (isPlaying || isReveal) && active.answerMode === 'multiple_choice'
           ? active.currentRound?.choices
@@ -468,6 +517,48 @@ export class GameManager {
     return board;
   }
 
+  private teardownGlobleTimers(game: InternalGlobleState): void {
+    if (game.countdownTimer) {
+      clearTimeout(game.countdownTimer);
+      game.countdownTimer = null;
+    }
+    if (game.roundTimer) {
+      clearTimeout(game.roundTimer);
+      game.roundTimer = null;
+    }
+  }
+
+  private startGlobleRoundTimer(
+    room: Room,
+    session: RoomGameSession,
+    game: InternalGlobleState
+  ): void {
+    this.teardownGlobleTimers(game);
+    const now = Date.now();
+    game.startedAt = now;
+    game.roundEndsServerTime = now + game.roundDurationMs;
+    game.timedOut = false;
+
+    const expectedSessionId = game.sessionId;
+    const expectedRound = game.roundNumber;
+    game.roundTimer = setTimeout(() => {
+      const live = this.sessions.get(room.id)?.activeGame;
+      if (
+        !live ||
+        live.type !== 'globle' ||
+        live.sessionId !== expectedSessionId ||
+        live.roundNumber !== expectedRound ||
+        live.phase !== 'playing' ||
+        live.roundFinalized
+      ) {
+        return;
+      }
+      live.timedOut = true;
+      this.finalizeGlobleRound(room, session, live);
+    }, game.roundDurationMs);
+    game.roundTimer.unref?.();
+  }
+
   private finalizeGlobleRound(
     room: Room,
     session: RoomGameSession,
@@ -475,6 +566,8 @@ export class GameManager {
   ): void {
     if (game.roundFinalized) return;
     game.roundFinalized = true;
+    this.teardownGlobleTimers(game);
+    game.roundEndsServerTime = undefined;
 
     // Make sure all connected room users appear in roundResults & standings
     for (const u of room.users) {
@@ -510,6 +603,7 @@ export class GameManager {
   ): void {
     if (game.matchFinalized) return;
     game.matchFinalized = true;
+    this.teardownGlobleTimers(game);
     game.phase = 'finished';
 
     const sorted = sortGlobleStandings(Array.from(game.standings.values()));
@@ -539,11 +633,13 @@ export class GameManager {
   startGloble(room: Room, excludeSeedKeys?: string[]): void {
     const session = this.getOrCreateSession(room.id);
 
-    // If Guess the Song was active, tear it down and restore room music cleanly
+    // Tear down any previous game cleanly
     if (session.activeGame?.type === 'guess_the_song') {
       this.teardownGtsTimers(session.activeGame);
       revokeRoomAudioTokens(room.id);
       this.callbacks.onGtsRestorePlayback(room);
+    } else if (session.activeGame?.type === 'globle') {
+      this.teardownGlobleTimers(session.activeGame);
     }
 
     if (Array.isArray(excludeSeedKeys) && excludeSeedKeys.length > 0) {
@@ -553,9 +649,12 @@ export class GameManager {
     const target = session.globleDeck.draw();
     if (!target) return;
 
+    const now = Date.now();
+    const sessionId = crypto.randomUUID();
     const game: InternalGlobleState = {
       type: 'globle',
-      phase: 'playing',
+      sessionId,
+      phase: 'countdown',
       roundNumber: 1,
       totalRounds: GLOBLE_TOTAL_ROUNDS,
       maxGuesses: GLOBLE_MAX_GUESSES,
@@ -564,7 +663,13 @@ export class GameManager {
       standings: new Map(),
       roundFinalized: false,
       matchFinalized: false,
-      startedAt: Date.now(),
+      startedAt: now,
+      countdownEndsServerTime: now + GAME_COUNTDOWN_DURATION_MS,
+      roundEndsServerTime: undefined,
+      roundDurationMs: GLOBLE_ROUND_DURATION_MS,
+      timedOut: false,
+      countdownTimer: null,
+      roundTimer: null,
     };
 
     for (const u of room.users) {
@@ -573,6 +678,25 @@ export class GameManager {
 
     session.activeGame = game;
     this.callbacks.onSyncRoomGameState(room);
+
+    // 3-2-1 countdown before Round 1 begins
+    game.countdownTimer = setTimeout(() => {
+      const live = this.sessions.get(room.id)?.activeGame;
+      if (
+        !live ||
+        live.type !== 'globle' ||
+        live.sessionId !== sessionId ||
+        live.phase !== 'countdown'
+      ) {
+        return;
+      }
+      live.countdownTimer = null;
+      live.countdownEndsServerTime = undefined;
+      live.phase = 'playing';
+      this.startGlobleRoundTimer(room, session, live);
+      this.callbacks.onSyncRoomGameState(room);
+    }, GAME_COUNTDOWN_DURATION_MS);
+    game.countdownTimer.unref?.();
   }
 
   nextGlobleRound(room: Room): void {
@@ -583,6 +707,7 @@ export class GameManager {
     }
 
     const game = session.activeGame;
+    if (game.phase === 'countdown') return;
 
     // If we just finished Round 3 reveal, transition to the final match podium with winner & confetti!
     if (game.phase === 'round_reveal' && game.roundNumber >= game.totalRounds) {
@@ -599,17 +724,19 @@ export class GameManager {
     const target = session.globleDeck.draw();
     if (!target) return;
 
+    this.teardownGlobleTimers(game);
     game.phase = 'playing';
     game.roundNumber += 1;
     game.target = target;
     game.playerBoards.clear();
     game.roundFinalized = false;
-    game.startedAt = Date.now();
+    game.timedOut = false;
 
     for (const u of room.users) {
       this.ensureGloblePlayerBoard(game, u);
     }
 
+    this.startGlobleRoundTimer(room, session, game);
     this.callbacks.onSyncRoomGameState(room);
   }
 
@@ -627,6 +754,11 @@ export class GameManager {
     }
     const game = session.activeGame;
     if (game.phase !== 'playing') {
+      return { ok: false, reason: 'round_over' };
+    }
+    if (game.roundEndsServerTime && Date.now() >= game.roundEndsServerTime) {
+      game.timedOut = true;
+      this.finalizeGlobleRound(room, session, game);
       return { ok: false, reason: 'round_over' };
     }
 
@@ -796,6 +928,10 @@ export class GameManager {
   }
 
   private teardownGtsTimers(game: InternalGtsState): void {
+    if (game.countdownTimer) {
+      clearTimeout(game.countdownTimer);
+      game.countdownTimer = null;
+    }
     if (game.roundTimer) {
       clearTimeout(game.roundTimer);
       game.roundTimer = null;
@@ -803,6 +939,10 @@ export class GameManager {
     if (game.revealTimer) {
       clearTimeout(game.revealTimer);
       game.revealTimer = null;
+    }
+    if (game.earlyRevealTimer) {
+      clearTimeout(game.earlyRevealTimer);
+      game.earlyRevealTimer = null;
     }
   }
 
@@ -888,7 +1028,9 @@ export class GameManager {
     targetRoundNumber: number
   ): Promise<InternalGtsPreparedRound | null> {
     const sessionId = game.sessionId;
-    const maxAttempts = Math.min(8, Math.max(1, deck.poolSize));
+    const maxAttempts = Math.min(12, Math.max(1, deck.poolSize));
+    const currentKey = game.currentRound?.dedupKey || null;
+
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const live = this.sessions.get(roomId)?.activeGame;
       if (!live || live.type !== 'guess_the_song' || live.sessionId !== sessionId) {
@@ -897,6 +1039,16 @@ export class GameManager {
 
       const candidate = deck.draw();
       if (!candidate) return null;
+
+      const candidateKey = buildSongDedupKey(candidate.artist, candidate.title);
+      // Never repeat the immediately playing song or any song already played in this match (when pool permits)
+      if (
+        deck.poolSize > 1 &&
+        (candidateKey === currentKey ||
+          (deck.poolSize > game.usedDedupKeys.size && game.usedDedupKeys.has(candidateKey)))
+      ) {
+        continue;
+      }
 
       const audio = await prepareGameTrackAudio(roomId, candidate);
       if (audio) {
@@ -913,7 +1065,7 @@ export class GameManager {
         return {
           track: candidate,
           audio,
-          dedupKey: buildSongDedupKey(candidate.artist, candidate.title),
+          dedupKey: candidateKey,
           promptType,
           choices: mc?.choices,
           correctChoiceId: mc?.correctChoiceId,
@@ -966,10 +1118,12 @@ export class GameManager {
       else difficulty = 'custom';
     }
 
-    const wasAlreadyGts = session.activeGame?.type === 'guess_the_song';
+    // Tear down any previous game cleanly (keep room music playing smoothly at ducked volume during loading & countdown!)
     if (session.activeGame?.type === 'guess_the_song') {
       this.teardownGtsTimers(session.activeGame);
       revokeRoomAudioTokens(room.id);
+    } else if (session.activeGame?.type === 'globle') {
+      this.teardownGlobleTimers(session.activeGame);
     }
 
     let poolLabel = 'Global Hits';
@@ -987,10 +1141,6 @@ export class GameManager {
         return;
       }
 
-      if (!wasAlreadyGts) {
-        this.callbacks.onGtsSuspendPlayback(room);
-      }
-
       const loadingSessionId = crypto.randomUUID();
       session.activeGame = {
         type: 'guess_the_song',
@@ -1006,8 +1156,11 @@ export class GameManager {
         roundIndex: 0,
         totalRounds: requestedRounds,
         currentRound: null,
+        pendingFirstRound: null,
         nextPreloadPromise: null,
         nextPreloaded: null,
+        usedDedupKeys: new Set(),
+        advancingRound: false,
         roundStartServerTime: 0,
         roundDurationMs: GTS_ROUND_DURATION_MS,
         playerStatuses: new Map(),
@@ -1015,8 +1168,10 @@ export class GameManager {
         roundHistory: [],
         roundScores: {},
         startedAt: Date.now(),
+        countdownTimer: null,
         roundTimer: null,
         revealTimer: null,
+        earlyRevealTimer: null,
       };
       this.callbacks.onSyncRoomGameState(room);
 
@@ -1080,10 +1235,6 @@ export class GameManager {
         alternateTitles: t.alternateTitles,
         alternateArtists: t.alternateArtists,
       }));
-
-      if (!wasAlreadyGts) {
-        this.callbacks.onGtsSuspendPlayback(room);
-      }
     }
 
     const deck = this.getOrCreateGtsDeck(session, deckKey, candidates);
@@ -1111,8 +1262,11 @@ export class GameManager {
       roundIndex: 0,
       totalRounds,
       currentRound: null,
+      pendingFirstRound: null,
       nextPreloadPromise: null,
       nextPreloaded: null,
+      usedDedupKeys: new Set(),
+      advancingRound: false,
       roundStartServerTime: 0,
       roundDurationMs: GTS_ROUND_DURATION_MS,
       playerStatuses: new Map(),
@@ -1120,14 +1274,74 @@ export class GameManager {
       roundHistory: [],
       roundScores: {},
       startedAt: Date.now(),
+      countdownTimer: null,
       roundTimer: null,
       revealTimer: null,
+      earlyRevealTimer: null,
     };
 
     session.activeGame = gtsState;
     this.callbacks.onSyncRoomGameState(room);
 
-    await this.advanceGtsToNextRound(room, gtsState, deck);
+    // Resolve and verify Round 1 audio BEFORE starting the 3-2-1 countdown so playback is instant on "GO!"
+    const firstRound = await this.resolveNextPlayableGtsTrack(room.id, deck, gtsState, 1);
+
+    const liveAfterLoad = this.sessions.get(room.id)?.activeGame;
+    if (
+      !liveAfterLoad ||
+      liveAfterLoad.type !== 'guess_the_song' ||
+      liveAfterLoad.sessionId !== sessionId
+    ) {
+      if (firstRound) revokeAudioToken(firstRound.audio.roundToken);
+      return;
+    }
+
+    if (!firstRound) {
+      session.activeGame = null;
+      this.callbacks.onGtsRestorePlayback(room);
+      this.callbacks.onSyncRoomGameState(room);
+      this.callbacks.onGameError(
+        room.id,
+        'Could not load playable audio for this pool. Please try another mode.',
+        requesterSocketId
+      );
+      return;
+    }
+
+    // Enter synchronized 3-2-1 countdown while room music continues softly at ducked volume
+    // and clients preload Track 1's verified audio buffer!
+    gtsState.pendingFirstRound = firstRound;
+    gtsState.phase = 'countdown';
+    gtsState.countdownEndsServerTime = Date.now() + GAME_COUNTDOWN_DURATION_MS;
+    this.callbacks.onSyncRoomGameState(room);
+
+    gtsState.countdownTimer = setTimeout(() => {
+      const live = this.sessions.get(room.id)?.activeGame;
+      if (
+        !live ||
+        live.type !== 'guess_the_song' ||
+        live.sessionId !== sessionId ||
+        live.phase !== 'countdown'
+      ) {
+        return;
+      }
+      live.countdownTimer = null;
+      live.countdownEndsServerTime = undefined;
+
+      const preparedFirst = live.pendingFirstRound;
+      live.pendingFirstRound = null;
+      if (!preparedFirst) {
+        this.advanceGtsToNextRound(room, live, deck).catch((err) => {
+          console.error('[GameManager] Failed to start GTS round 1:', err);
+        });
+        return;
+      }
+
+      // Cleanly suspend/stash room music right as Round 1 mystery clip begins
+      this.callbacks.onGtsSuspendPlayback(room);
+      this.startGtsRoundWithPrepared(room, live, deck, preparedFirst, 1);
+    }, GAME_COUNTDOWN_DURATION_MS);
+    gtsState.countdownTimer.unref?.();
   }
 
   private beginPreloadingNextRound(
@@ -1139,77 +1353,67 @@ export class GameManager {
     if (game.nextPreloadPromise || game.nextPreloaded) return;
 
     const sessionId = game.sessionId;
-    const nextRoundNum = game.roundIndex + 1;
-    game.nextPreloadPromise = this.resolveNextPlayableGtsTrack(room.id, deck, game, nextRoundNum)
+    const targetRoundNum = game.roundIndex + 1;
+
+    const preloadPromise = this.resolveNextPlayableGtsTrack(room.id, deck, game, targetRoundNum)
       .then((prepared) => {
         const live = this.sessions.get(room.id)?.activeGame;
         if (!live || live.type !== 'guess_the_song' || live.sessionId !== sessionId) {
           if (prepared) revokeAudioToken(prepared.audio.roundToken);
           return null;
         }
-        game.nextPreloaded = prepared;
-        if (game.phase === 'reveal' && prepared) {
+
+        // Critical anti-repeat guard: if the game already advanced to or past targetRoundNum
+        // while this preload was in flight, do NOT write it into nextPreloaded!
+        if (live.roundIndex >= targetRoundNum || live.nextPreloadPromise !== preloadPromise) {
+          if (
+            prepared &&
+            prepared.audio.roundToken !== live.currentRound?.audio.roundToken
+          ) {
+            revokeAudioToken(prepared.audio.roundToken);
+          }
+          return null;
+        }
+
+        live.nextPreloadPromise = null;
+        live.nextPreloaded = prepared;
+        if (live.phase === 'reveal' && prepared) {
           this.callbacks.onSyncRoomGameState(room);
         }
         return prepared;
       })
-      .catch(() => null);
+      .catch(() => {
+        const live = this.sessions.get(room.id)?.activeGame;
+        if (
+          live &&
+          live.type === 'guess_the_song' &&
+          live.sessionId === sessionId &&
+          live.nextPreloadPromise === preloadPromise
+        ) {
+          live.nextPreloadPromise = null;
+        }
+        return null;
+      });
+
+    game.nextPreloadPromise = preloadPromise;
   }
 
-  private async advanceGtsToNextRound(
+  private startGtsRoundWithPrepared(
     room: Room,
     game: InternalGtsState,
-    deck: ShuffledDeck<GameTrackInput>
-  ): Promise<void> {
+    deck: ShuffledDeck<GameTrackInput>,
+    prepared: InternalGtsPreparedRound,
+    roundIdx: number
+  ): void {
     this.teardownGtsTimers(game);
 
-    const prevToken = game.currentRound?.audio.roundToken;
-    const nextIdx = game.roundIndex + 1;
-
-    if (nextIdx > game.totalRounds) {
-      game.phase = 'finished';
-      game.currentRound = null;
-      if (prevToken) revokeAudioToken(prevToken);
-      this.callbacks.onSyncRoomGameState(room);
-      return;
-    }
-
-    let prepared: InternalGtsPreparedRound | null = game.nextPreloaded;
-    game.nextPreloaded = null;
-
-    if (!prepared && game.nextPreloadPromise) {
-      prepared = await game.nextPreloadPromise;
-    }
-    game.nextPreloadPromise = null;
-
-    if (!prepared) {
-      if (game.phase !== 'loading') {
-        game.phase = 'loading';
-        this.callbacks.onSyncRoomGameState(room);
-      }
-      prepared = await this.resolveNextPlayableGtsTrack(room.id, deck, game, nextIdx);
-    }
-
-    const live = this.sessions.get(room.id)?.activeGame;
-    if (!live || live.type !== 'guess_the_song' || live.sessionId !== game.sessionId) {
-      if (prepared) revokeAudioToken(prepared.audio.roundToken);
-      return;
-    }
-
-    if (prevToken) revokeAudioToken(prevToken);
-
-    if (!prepared) {
-      game.phase = 'finished';
-      game.currentRound = null;
-      this.callbacks.onSyncRoomGameState(room);
-      return;
-    }
-
-    game.roundIndex = nextIdx;
+    game.roundIndex = roundIdx;
     game.phase = 'playing';
     game.currentRound = prepared;
+    game.usedDedupKeys.add(prepared.dedupKey);
     game.roundStartServerTime = Date.now() + GTS_START_LEAD_MS;
     game.roundDurationMs = GTS_ROUND_DURATION_MS;
+    game.countdownEndsServerTime = undefined;
     game.revealEndsServerTime = undefined;
     game.playerStatuses.clear();
     game.statusFeed = [];
@@ -1251,6 +1455,97 @@ export class GameManager {
       this.enterGtsRevealPhase(room, liveGame, deck);
     }, GTS_ROUND_DURATION_MS + GTS_START_LEAD_MS);
     game.roundTimer.unref?.();
+  }
+
+  private async advanceGtsToNextRound(
+    room: Room,
+    game: InternalGtsState,
+    deck: ShuffledDeck<GameTrackInput>
+  ): Promise<void> {
+    if (game.advancingRound) return;
+    game.advancingRound = true;
+
+    try {
+      this.teardownGtsTimers(game);
+
+      const prevToken = game.currentRound?.audio.roundToken || null;
+      const prevDedupKey = game.currentRound?.dedupKey || null;
+      const nextIdx = game.roundIndex + 1;
+
+      if (nextIdx > game.totalRounds) {
+        game.phase = 'finished';
+        game.currentRound = null;
+        if (prevToken) revokeAudioToken(prevToken);
+        if (game.nextPreloaded) {
+          revokeAudioToken(game.nextPreloaded.audio.roundToken);
+          game.nextPreloaded = null;
+        }
+        game.nextPreloadPromise = null;
+        // Restore stashed room music cleanly on match completion (softly ducked on podium)
+        this.callbacks.onGtsRestorePlayback(room);
+        this.callbacks.onSyncRoomGameState(room);
+        return;
+      }
+
+      let prepared: InternalGtsPreparedRound | null = game.nextPreloaded;
+      const inFlight = game.nextPreloadPromise;
+      game.nextPreloaded = null;
+      game.nextPreloadPromise = null;
+
+      if (!prepared && inFlight) {
+        prepared = await inFlight;
+        // Defensive clear in case .then() wrote back before nullification
+        if (game.nextPreloaded === prepared) {
+          game.nextPreloaded = null;
+        }
+      }
+
+      // Guard against any stale/duplicate preloaded round or duplicate audio token
+      if (
+        prepared &&
+        (prepared.audio.roundToken === prevToken ||
+          (deck.poolSize > 1 &&
+            (prepared.dedupKey === prevDedupKey ||
+              (deck.poolSize > game.usedDedupKeys.size &&
+                game.usedDedupKeys.has(prepared.dedupKey)))))
+      ) {
+        if (prepared.audio.roundToken !== prevToken) {
+          revokeAudioToken(prepared.audio.roundToken);
+        }
+        prepared = null;
+      }
+
+      if (!prepared) {
+        if (game.phase !== 'loading') {
+          game.phase = 'loading';
+          this.callbacks.onSyncRoomGameState(room);
+        }
+        prepared = await this.resolveNextPlayableGtsTrack(room.id, deck, game, nextIdx);
+      }
+
+      const live = this.sessions.get(room.id)?.activeGame;
+      if (!live || live.type !== 'guess_the_song' || live.sessionId !== game.sessionId) {
+        if (prepared) revokeAudioToken(prepared.audio.roundToken);
+        return;
+      }
+
+      // Only revoke previous round's audio token if it differs from the newly prepared token
+      if (prevToken && prevToken !== prepared?.audio.roundToken) {
+        revokeAudioToken(prevToken);
+      }
+
+      if (!prepared) {
+        game.phase = 'finished';
+        game.currentRound = null;
+        this.callbacks.onGtsRestorePlayback(room);
+        this.callbacks.onSyncRoomGameState(room);
+        return;
+      }
+
+      this.startGtsRoundWithPrepared(room, game, deck, prepared, nextIdx);
+    } finally {
+      game.advancingRound = false;
+    }
   }
 
   private enterGtsRevealPhase(
@@ -1325,9 +1620,13 @@ export class GameManager {
     const deck = session.gtsDecks.get(game.deckKey);
     if (!deck) return;
 
+    if (game.earlyRevealTimer) {
+      clearTimeout(game.earlyRevealTimer);
+    }
+
     const expectedSessionId = game.sessionId;
     const expectedRoundIdx = game.roundIndex;
-    setTimeout(() => {
+    game.earlyRevealTimer = setTimeout(() => {
       const liveGame = this.sessions.get(room.id)?.activeGame;
       if (
         liveGame &&
@@ -1336,9 +1635,11 @@ export class GameManager {
         liveGame.roundIndex === expectedRoundIdx &&
         liveGame.phase === 'playing'
       ) {
+        liveGame.earlyRevealTimer = null;
         this.enterGtsRevealPhase(room, liveGame, deck);
       }
-    }, 450).unref?.();
+    }, 450);
+    game.earlyRevealTimer.unref?.();
   }
 
   submitGtsChoice(
@@ -1388,11 +1689,7 @@ export class GameManager {
 
     if (isCorrect) {
       const elapsedMs = Math.max(200, now - game.roundStartServerTime);
-      const remainingRatio = Math.max(
-        0,
-        Math.min(1, (game.roundDurationMs - elapsedMs) / game.roundDurationMs)
-      );
-      const speedBonus = Math.round(10 + 90 * remainingRatio);
+      const { speedBonus, isLightning } = computeGtsSpeedBonus(elapsedMs, game.roundDurationMs);
       const pointsEarned = 100 + speedBonus;
 
       status.solved = true;
@@ -1416,7 +1713,9 @@ export class GameManager {
         avatar: user.avatar,
         avatarColor: user.avatarColor,
         kind: 'solved',
-        text: `${user.username} got it in ${(elapsedMs / 1000).toFixed(1)}s`,
+        text: isLightning
+          ? `⚡ ${user.username} got it in ${(elapsedMs / 1000).toFixed(1)}s`
+          : `${user.username} got it in ${(elapsedMs / 1000).toFixed(1)}s`,
         timestamp: now,
       });
       if (game.statusFeed.length > 16) {
@@ -1536,11 +1835,7 @@ export class GameManager {
 
     if (solvedNow) {
       const elapsedMs = Math.max(200, now - game.roundStartServerTime);
-      const remainingRatio = Math.max(
-        0,
-        Math.min(1, (game.roundDurationMs - elapsedMs) / game.roundDurationMs)
-      );
-      const speedBonus = Math.round(10 + 90 * remainingRatio);
+      const { speedBonus, isLightning } = computeGtsSpeedBonus(elapsedMs, game.roundDurationMs);
       const fullSolveBonus = promptType === 'both' ? 50 : 0;
       pointsEarned += speedBonus + fullSolveBonus;
 
@@ -1562,7 +1857,9 @@ export class GameManager {
         avatar: user.avatar,
         avatarColor: user.avatarColor,
         kind: 'solved',
-        text: `${user.username} solved it in ${(elapsedMs / 1000).toFixed(1)}s`,
+        text: isLightning
+          ? `⚡ ${user.username} solved it in ${(elapsedMs / 1000).toFixed(1)}s`
+          : `${user.username} solved it in ${(elapsedMs / 1000).toFixed(1)}s`,
         timestamp: now,
       });
     } else if (newlyArtist) {
@@ -1663,6 +1960,8 @@ export class GameManager {
     if (session.activeGame.type === 'guess_the_song') {
       this.teardownGtsTimers(session.activeGame);
       revokeRoomAudioTokens(room.id);
+    } else if (session.activeGame.type === 'globle') {
+      this.teardownGlobleTimers(session.activeGame);
     }
 
     session.activeGame = null;
@@ -1678,6 +1977,8 @@ export class GameManager {
     if (!session) return;
     if (session.activeGame?.type === 'guess_the_song') {
       this.teardownGtsTimers(session.activeGame);
+    } else if (session.activeGame?.type === 'globle') {
+      this.teardownGlobleTimers(session.activeGame);
     }
     revokeRoomAudioTokens(roomId);
     this.sessions.delete(roomId);

@@ -21,7 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import BrandMark from '../BrandMark';
-import VinylDisc3D from '../lobby/VinylDisc3D';
+import SculpturalVinylHero from '../lobby/SculpturalVinylHero';
 import LyricsPanel from '../LyricsPanel';
 import { ReactionButton, ReactionOverlay, type FloatingReaction } from '../FloatingReactions';
 import type { ActiveIdentity } from '../../context/AuthContext';
@@ -52,6 +52,7 @@ interface PlayerStageProps {
   roomStatus: 'playing' | 'paused';
   allowGuestControl: boolean;
   canControl: boolean;
+  isSongAddingLocked?: boolean;
   showLyrics: boolean;
   progress: number;
   duration: number;
@@ -117,6 +118,7 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
   roomStatus,
   allowGuestControl,
   canControl,
+  isSongAddingLocked = false,
   showLyrics,
   progress,
   duration,
@@ -140,7 +142,6 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
   onVoteSuggestion,
   onApproveSuggestion,
   onRejectSuggestion,
-  onParallaxMove,
   onToast,
 }) => {
   const [deckMode, setDeckMode] = useState<DeckMode>('timeline');
@@ -227,13 +228,6 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
     prevReactionCountRef.current = reactions.length;
   }, [reactions.length]);
 
-  // Cursor-reactive tilt on the center album/vinyl deck is intentionally disabled
-  const handleStagePointerMove = useCallback(() => {
-    onParallaxMove?.(0, 0);
-  }, [onParallaxMove]);
-
-  const handleStagePointerLeave = useCallback(() => {}, []);
-
   // Visible window [-3..+3] around focused index (slot ±3 is opacity 0 for buttery slide-in/out!)
   const visibleTimelineCards = useMemo(() => {
     if (timeline.length === 0) return [];
@@ -287,6 +281,10 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
   const handleCenterCardTap = useCallback(
     (entry: TimelineEntry) => {
       if (Date.now() < suppressClickUntilRef.current) return;
+      if (isSongAddingLocked) {
+        onToast?.('Playback & adding songs are locked during Guess the Song.', 'info');
+        return;
+      }
 
       if (entry.role === 'current') {
         if (canControl && !showAutoplayOverlay) {
@@ -314,6 +312,7 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
       }
     },
     [
+      isSongAddingLocked,
       canControl,
       showAutoplayOverlay,
       onTogglePlay,
@@ -445,16 +444,13 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
     const yPx = abs <= 1 ? abs * (hoverLift ? 0 : 6) : 6 + (abs - 1) * 6;
 
     const baseOpacity =
-      abs <= 1 ? 1 - abs * (hoverLift ? 0.08 : 0.26) : Math.max(0.24, 0.74 - (abs - 1) * 0.36);
+      abs <= 1 ? 1 - abs * (hoverLift ? 0.1 : 0.32) : Math.max(0.2, 0.68 - (abs - 1) * 0.36);
     const opacity = isFlippedCenter && slot !== 0 ? baseOpacity * 0.4 : baseOpacity;
-    const brightness =
-      slot === 0 ? 1 : hoverLift ? 1.04 : abs <= 1 ? 0.78 : 0.54;
 
     return {
       transform: `translate3d(${xPct.toFixed(2)}%, ${yPx.toFixed(1)}px, ${tz.toFixed(1)}px) rotateY(${ry.toFixed(2)}deg) scale(${scale.toFixed(3)})`,
       zIndex: Math.round(30 - Math.abs(slot) * 10),
       opacity,
-      filter: `brightness(${brightness})`,
       transition: isDraggingDeck ? 'none' : undefined,
     };
   };
@@ -472,8 +468,6 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
   return (
     <section
       ref={stageRef}
-      onPointerMove={handleStagePointerMove}
-      onPointerLeave={handleStagePointerLeave}
       className="flex-1 min-h-0 w-full flex flex-col items-center justify-between relative px-4 sm:px-6 pt-1 pb-1 select-none overflow-hidden"
     >
       <ReactionOverlay reactions={reactions} />
@@ -637,25 +631,24 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
               />
             )}
 
-            {/* EMPTY TIMELINE STATE: Sculptural Dark Vinyl Disc + Soft Top-Lit Frosted Sleeve */}
+            {/* EMPTY TIMELINE STATE: Static Sculptural Dark Vinyl Disc + Soft Top-Lit Frosted Sleeve */}
             {deckMode === 'timeline' && timeline.length === 0 ? (
               <div className="flex flex-col items-center text-center max-w-md px-4 z-10">
                 <div className="relative flex items-center justify-center mb-7">
-                  {/* Ambient mineral-mist studio backlight echoing the Home centerpiece */}
+                  {/* Pure radial-gradient ambient backlight (zero CSS blur filter cost) */}
                   <div
                     aria-hidden="true"
                     className="pointer-events-none absolute w-72 h-72 sm:w-80 sm:h-80 rounded-full"
                     style={{
                       background:
-                        'radial-gradient(circle at 50% 44%, rgba(186, 206, 226, 0.2) 0%, rgba(128, 152, 176, 0.08) 44%, transparent 72%)',
-                      filter: 'blur(36px)',
+                        'radial-gradient(circle at 50% 44%, rgba(186, 206, 226, 0.16) 0%, rgba(128, 152, 176, 0.06) 44%, transparent 70%)',
                     }}
                   />
 
                   <div className="relative flex items-center">
                     <div className="vinyl-sleeve-rim relative z-10 w-44 h-44 sm:w-52 sm:h-52 rounded-[26px] p-3 flex items-center justify-center">
                       <div className="relative w-full h-full rounded-[14px] overflow-hidden bg-gradient-to-br from-[#1B222B] via-[#131921] to-[#0D1218] border border-white/[0.05] flex items-center justify-center p-2">
-                        <VinylDisc3D interactive bokeh={false} className="w-full h-full" />
+                        <SculpturalVinylHero bokeh={false} className="w-full h-full" />
                       </div>
                     </div>
                   </div>
@@ -665,7 +658,9 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                   The room is quiet
                 </h1>
                 <p className="text-[13px] sm:text-sm text-[#F5F7FA]/56 mt-2 max-w-[330px] leading-relaxed">
-                  {canControl
+                  {isSongAddingLocked
+                    ? 'Adding songs is paused while Guess the Song is in progress.'
+                    : canControl
                     ? 'Search any song or paste a Spotify, YouTube, or Apple Music link to start listening.'
                     : 'Suggest a song or paste a playlist link. Room votes or the host will start playback.'}
                 </p>
@@ -673,8 +668,9 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                 <div className="flex flex-wrap items-center justify-center gap-2.5 mt-5">
                   <button
                     type="button"
+                    disabled={isSongAddingLocked}
                     onClick={onOpenSearch}
-                    className="glass-cta px-5 py-2.5 rounded-full text-sm font-semibold flex items-center gap-2 cursor-pointer"
+                    className="glass-cta px-5 py-2.5 rounded-full text-sm font-semibold flex items-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     <Plus className="w-4 h-4" />
                     <span>{canControl ? 'Add first track' : 'Suggest a track'}</span>
@@ -702,8 +698,9 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                   </p>
                   <button
                     type="button"
+                    disabled={isSongAddingLocked}
                     onClick={onOpenSearch}
-                    className="glass-cta mt-1 px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                    className="glass-cta mt-1 px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     <Send className="w-3.5 h-3.5" />
                     <span>Suggest song or playlist</span>

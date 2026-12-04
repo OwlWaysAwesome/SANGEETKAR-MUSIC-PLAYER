@@ -12,10 +12,12 @@ import {
   Trophy,
   X,
 } from 'lucide-react';
+import { getServerTime } from '../../lib/socket';
 import { searchClientCountries, type ClientCountry } from '../../lib/globleCountries';
 import type { GlobleDuplicateNotice } from '../../hooks/useGameSync';
 import type { GlobleClientState, GlobleGuess } from '../../types/room';
 import { ConfettiBurst } from './ConfettiBurst';
+import GameCountdown from './GameCountdown';
 import GlobleGlobeCanvas from './GlobleGlobeCanvas';
 
 interface GlobleBoardProps {
@@ -37,6 +39,13 @@ const THERMAL_LEGEND = [
   { label: 'Found', color: '#34D399' },
 ];
 
+function formatRoundTimer(totalSec: number): string {
+  const clamped = Math.max(0, Math.ceil(totalSec));
+  const mins = Math.floor(clamped / 60);
+  const secs = clamped % 60;
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
 const GlobleBoard: React.FC<GlobleBoardProps> = ({
   game,
   canControl,
@@ -51,6 +60,11 @@ const GlobleBoard: React.FC<GlobleBoardProps> = ({
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [flashMessage, setFlashMessage] = useState<string | null>(null);
+  const [remainingSec, setRemainingSec] = useState<number>(() =>
+    game.roundEndsServerTime
+      ? Math.max(0, Math.ceil((game.roundEndsServerTime - getServerTime()) / 1000))
+      : Math.round((game.roundDurationMs || 180_000) / 1000)
+  );
   const [focusTarget, setFocusTarget] = useState<{
     lat: number;
     lng: number;
@@ -60,6 +74,18 @@ const GlobleBoard: React.FC<GlobleBoardProps> = ({
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const lastGuessTimestampRef = useRef<number>(0);
+
+  // Live NTP-synced 3-minute round countdown ticker (updates state only when integer second changes)
+  useEffect(() => {
+    if (game.phase !== 'playing' || !game.roundEndsServerTime) return;
+    const syncTimer = () => {
+      const left = Math.max(0, Math.ceil((game.roundEndsServerTime! - getServerTime()) / 1000));
+      setRemainingSec((prev) => (prev === left ? prev : left));
+    };
+    syncTimer();
+    const id = window.setInterval(syncTimer, 350);
+    return () => window.clearInterval(id);
+  }, [game.phase, game.roundEndsServerTime]);
 
   const guessedCodeSet = useMemo(
     () => new Set(game.myGuesses.map((g) => g.countryCode)),
@@ -232,6 +258,19 @@ const GlobleBoard: React.FC<GlobleBoardProps> = ({
                 >
                   {game.guessesRemaining} of {game.maxGuesses} left
                 </span>
+                <span className="text-[#F5F7FA]/35">·</span>
+                <span
+                  className={`font-mono-num flex items-center gap-1 ${
+                    remainingSec <= 10
+                      ? 'text-rose-300 font-semibold'
+                      : remainingSec <= 30
+                      ? 'text-amber-300 font-semibold'
+                      : 'text-[#F5F7FA]'
+                  }`}
+                >
+                  <Clock className="w-3 h-3" />
+                  <span>{formatRoundTimer(remainingSec)}</span>
+                </span>
               </>
             )}
           </div>
@@ -263,8 +302,14 @@ const GlobleBoard: React.FC<GlobleBoardProps> = ({
         </div>
       </div>
 
-      {/* Center Stage: Either 3-Round Final Podium OR Interactive 3D Dark-Mode Globe */}
-      {game.phase === 'finished' ? (
+      {/* Center Stage: Pre-game 3-2-1 Countdown, 3-Round Final Podium, OR Interactive Dark-Mode Globe */}
+      {game.phase === 'countdown' ? (
+        <GameCountdown
+          title="Globle"
+          subtitle={`${game.totalRounds} rounds · ${game.maxGuesses} guesses · 3:00 per round`}
+          countdownEndsServerTime={game.countdownEndsServerTime}
+        />
+      ) : game.phase === 'finished' ? (
         <div className="flex-1 min-h-0 w-full flex items-center justify-center py-2">
           <div className="w-full max-w-md frosted-anchor rounded-[26px] p-5 sm:p-6 flex flex-col items-center text-center gap-4 popover-enter">
             <div className="relative flex flex-col items-center">
@@ -387,7 +432,20 @@ const GlobleBoard: React.FC<GlobleBoardProps> = ({
                 <>
                   <span className="text-[#F5F7FA]/35">·</span>
                   <span>
-                    {game.guessesRemaining} of {game.maxGuesses} left
+                    {game.guessesRemaining} left
+                  </span>
+                  <span className="text-[#F5F7FA]/35">·</span>
+                  <span
+                    className={`flex items-center gap-1 ${
+                      remainingSec <= 10
+                        ? 'text-rose-300 font-semibold'
+                        : remainingSec <= 30
+                        ? 'text-amber-300 font-semibold'
+                        : 'text-[#F5F7FA]'
+                    }`}
+                  >
+                    <Clock className="w-3 h-3" />
+                    <span>{formatRoundTimer(remainingSec)}</span>
                   </span>
                 </>
               )}
@@ -443,11 +501,11 @@ const GlobleBoard: React.FC<GlobleBoardProps> = ({
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="w-9 h-9 rounded-full bg-emerald-400/15 border border-emerald-400/35 text-emerald-300 flex items-center justify-center shrink-0">
-                      <Check className="w-4 h-4" />
+                      {game.timedOut ? <Clock className="w-4 h-4" /> : <Check className="w-4 h-4" />}
                     </div>
                     <div className="min-w-0">
                       <p className="text-[13.5px] font-semibold text-[#F5F7FA] truncate">
-                        Round {game.roundNumber} answer: {game.revealedCountry.name}
+                        {game.timedOut ? "Time's up · " : ''}Round {game.roundNumber} answer: {game.revealedCountry.name}
                       </p>
                       <p className="text-[11px] text-[#F5F7FA]/55 mt-0.5">
                         {game.roundResults && game.roundResults.some((r) => r.solved)
@@ -601,4 +659,4 @@ const GlobleBoard: React.FC<GlobleBoardProps> = ({
   );
 };
 
-export default GlobleBoard;
+export default React.memo(GlobleBoard);

@@ -108,6 +108,7 @@ input:focus-visible {
   overflow: hidden;
   pointer-events: none;
   z-index: 0;
+  contain: strict;
   background:
     radial-gradient(ellipse 52% 44% at 50% 39%, rgba(164, 184, 204, 0.12) 0%, rgba(114, 134, 154, 0.045) 45%, transparent 72%),
     radial-gradient(ellipse 68% 58% at 18% 82%, rgba(29, 37, 46, 0.72) 0%, transparent 70%),
@@ -117,113 +118,100 @@ input:focus-visible {
 
 .ambient-parallax-layer {
   position: absolute;
-  inset: -10%;
-  transform: translate3d(var(--bg-x, 0px), var(--bg-y, 0px), 0);
-  will-change: transform;
+  inset: -6%;
 }
 
-/* Ultra-subtle low-saturation album-art mist tint inside Listening Room */
+/* Ultra-subtle low-saturation album-art mist tint inside Listening Room (static composited layer) */
 .ambient-art-veil {
   position: absolute;
-  inset: -8%;
+  inset: -6%;
   background-size: cover;
   background-position: center;
-  filter: blur(108px) saturate(38%) brightness(0.46);
+  filter: blur(28px) saturate(42%) brightness(0.44);
   opacity: 0;
-  transform: scale(1.16);
-  transition: opacity 2.1s var(--ease-sanctuary);
-  will-change: opacity, transform;
-  animation: veilBreathe 32s ease-in-out infinite alternate;
+  transform: scale(1.1) translateZ(0);
+  transition: opacity 1.4s var(--ease-sanctuary);
+  will-change: opacity;
 }
 
 .ambient-art-veil.is-active {
   opacity: 0.24;
 }
 
+/* Pure radial-gradient ambient orbs (zero Gaussian blur filter overhead) */
 .ambient-aurora {
   position: absolute;
-  inset: -12%;
-  filter: blur(118px) saturate(76%);
-  opacity: 0.62;
-  transition: opacity 1.4s ease;
-  will-change: transform;
+  inset: 0;
+  opacity: 0.72;
+  transition: opacity 1s ease;
 }
 
 .ambient-aurora.is-paused {
-  opacity: 0.42;
+  opacity: 0.48;
 }
 
 .ambient-orb {
   position: absolute;
   border-radius: 9999px;
-  transition:
-    background-color 2.2s var(--ease-sanctuary),
-    opacity 1.6s ease;
-  will-change: transform, background-color;
+  transition: opacity 1.2s ease;
 }
 
 .ambient-orb-1 {
-  width: 62vmax;
-  height: 52vmax;
-  top: -16%;
-  left: -8%;
-  opacity: 0.55;
-  animation: mistDriftA 26s ease-in-out infinite;
+  width: 68vmax;
+  height: 58vmax;
+  top: -20%;
+  left: -12%;
+  opacity: 0.52;
+  background: radial-gradient(circle at 50% 50%, var(--ambient-primary) 0%, transparent 68%);
 }
 
 .ambient-orb-2 {
-  width: 58vmax;
-  height: 50vmax;
-  bottom: -18%;
-  right: -10%;
-  opacity: 0.48;
-  animation: mistDriftB 32s ease-in-out infinite;
+  width: 64vmax;
+  height: 54vmax;
+  bottom: -22%;
+  right: -12%;
+  opacity: 0.46;
+  background: radial-gradient(circle at 50% 50%, var(--ambient-secondary) 0%, transparent 68%);
 }
 
 .ambient-orb-3 {
-  width: 46vmax;
-  height: 42vmax;
-  top: 16%;
-  left: 28%;
-  opacity: 0.42;
-  animation: mistDriftC 36s ease-in-out infinite;
+  width: 52vmax;
+  height: 46vmax;
+  top: 14%;
+  left: 26%;
+  opacity: 0.36;
+  background: radial-gradient(circle at 50% 50%, var(--ambient-tertiary) 0%, transparent 68%);
 }
 
-/* Soft muted graphite-slate ambient drift clouds for Home */
+/* Soft muted graphite-slate ambient clouds for Home (pure radial gradients, zero blur filter cost) */
 .mist-cloud-1 {
   position: absolute;
-  width: 66vmax;
-  height: 50vmax;
-  top: -12%;
-  left: 17%;
+  width: 72vmax;
+  height: 56vmax;
+  top: -16%;
+  left: 14%;
   border-radius: 9999px;
-  background: radial-gradient(circle at 50% 50%, rgba(168, 188, 208, 0.14) 0%, rgba(92, 110, 128, 0.05) 48%, transparent 74%);
-  filter: blur(62px);
-  animation: mistDriftA 28s ease-in-out infinite;
+  background: radial-gradient(circle at 50% 50%, rgba(168, 188, 208, 0.14) 0%, rgba(92, 110, 128, 0.045) 45%, transparent 72%);
 }
 
 .mist-cloud-2 {
   position: absolute;
-  width: 62vmax;
-  height: 48vmax;
-  bottom: -22%;
-  left: -10%;
+  width: 68vmax;
+  height: 54vmax;
+  bottom: -24%;
+  left: -12%;
   border-radius: 9999px;
-  background: radial-gradient(circle at 50% 50%, rgba(45, 58, 72, 0.42) 0%, rgba(29, 37, 46, 0.16) 55%, transparent 76%);
-  filter: blur(68px);
-  animation: mistDriftB 34s ease-in-out infinite;
+  background: radial-gradient(circle at 50% 50%, rgba(45, 58, 72, 0.4) 0%, rgba(29, 37, 46, 0.14) 50%, transparent 72%);
 }
 
 .mist-cloud-3 {
   position: absolute;
-  width: 56vmax;
-  height: 46vmax;
-  top: 14%;
-  right: -12%;
+  width: 62vmax;
+  height: 52vmax;
+  top: 10%;
+  right: -14%;
   border-radius: 9999px;
-  background: radial-gradient(circle at 50% 50%, rgba(56, 70, 86, 0.28) 0%, rgba(29, 37, 46, 0.12) 54%, transparent 76%);
-  filter: blur(64px);
-  animation: mistDriftC 30s ease-in-out infinite;
+  background: radial-gradient(circle at 50% 50%, rgba(56, 70, 86, 0.26) 0%, rgba(29, 37, 46, 0.1) 48%, transparent 72%);
 }
 
 /* Natural symmetrical 4-sided low-glare vignette */
@@ -236,35 +224,9 @@ input:focus-visible {
     linear-gradient(180deg, rgba(6, 8, 11, 0.28) 0%, transparent 20%, transparent 78%, rgba(6, 8, 11, 0.46) 100%);
 }
 
-/* Whisper-fine organic 35mm film grain */
+/* Subtle static depth finish (replaces heavy full-screen SVG feTurbulence + soft-light blend pass) */
 .mist-grain {
-  position: absolute;
-  inset: 0;
-  opacity: 0.036;
-  mix-blend-mode: soft-light;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  background-size: 180px 180px;
-}
-
-@keyframes veilBreathe {
-  0% { transform: scale(1.12) translate3d(-1%, -0.8%, 0); }
-  50% { transform: scale(1.18) translate3d(1.2%, 0.8%, 0); }
-  100% { transform: scale(1.13) translate3d(-0.6%, 1%, 0); }
-}
-
-@keyframes mistDriftA {
-  0%, 100% { transform: translate3d(0%, 0%, 0) scale(1); }
-  50% { transform: translate3d(4%, 3%, 0) scale(1.06); }
-}
-
-@keyframes mistDriftB {
-  0%, 100% { transform: translate3d(0%, 0%, 0) scale(1.02); }
-  50% { transform: translate3d(-4%, -3%, 0) scale(0.96); }
-}
-
-@keyframes mistDriftC {
-  0%, 100% { transform: translate3d(0%, 0%, 0) scale(0.98); }
-  50% { transform: translate3d(-3%, 4%, 0) scale(1.05); }
+  display: none;
 }
 
 /* ==========================================================================
@@ -277,12 +239,12 @@ input:focus-visible {
 .glass-panel {
   background: linear-gradient(
     165deg,
-    rgba(28, 35, 44, 0.58) 0%,
-    rgba(20, 25, 32, 0.52) 55%,
-    rgba(16, 20, 26, 0.48) 100%
+    rgba(28, 35, 44, 0.72) 0%,
+    rgba(20, 25, 32, 0.66) 55%,
+    rgba(16, 20, 26, 0.62) 100%
   );
-  backdrop-filter: blur(28px) saturate(130%);
-  -webkit-backdrop-filter: blur(28px) saturate(130%);
+  backdrop-filter: blur(14px) saturate(120%);
+  -webkit-backdrop-filter: blur(14px) saturate(120%);
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-top-color: rgba(255, 255, 255, 0.16);
   box-shadow:
@@ -302,12 +264,12 @@ input:focus-visible {
     ),
     linear-gradient(
       166deg,
-      rgba(26, 33, 42, 0.44) 0%,
-      rgba(19, 24, 31, 0.37) 55%,
-      rgba(14, 18, 24, 0.34) 100%
+      rgba(26, 33, 42, 0.56) 0%,
+      rgba(19, 24, 31, 0.48) 55%,
+      rgba(14, 18, 24, 0.44) 100%
     );
-  backdrop-filter: blur(28px) saturate(135%);
-  -webkit-backdrop-filter: blur(28px) saturate(135%);
+  backdrop-filter: blur(16px) saturate(125%);
+  -webkit-backdrop-filter: blur(16px) saturate(125%);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.14),
     0 24px 58px rgba(4, 7, 11, 0.44);
@@ -348,12 +310,12 @@ input:focus-visible {
     ),
     linear-gradient(
       166deg,
-      rgba(27, 34, 43, 0.56) 0%,
-      rgba(18, 23, 30, 0.5) 58%,
-      rgba(14, 18, 24, 0.48) 100%
+      rgba(27, 34, 43, 0.68) 0%,
+      rgba(18, 23, 30, 0.62) 58%,
+      rgba(14, 18, 24, 0.58) 100%
     );
-  backdrop-filter: blur(28px) saturate(130%);
-  -webkit-backdrop-filter: blur(28px) saturate(130%);
+  backdrop-filter: blur(14px) saturate(120%);
+  -webkit-backdrop-filter: blur(14px) saturate(120%);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.14),
     0 28px 66px rgba(4, 7, 11, 0.52);
@@ -389,14 +351,14 @@ input:focus-visible {
 .glass-capsule {
   background: linear-gradient(
     166deg,
-    rgba(26, 32, 41, 0.78) 0%,
-    rgba(19, 24, 31, 0.72) 58%,
-    rgba(15, 19, 25, 0.7) 100%
+    rgba(24, 30, 39, 0.86) 0%,
+    rgba(17, 22, 29, 0.82) 58%,
+    rgba(13, 17, 23, 0.8) 100%
   );
-  backdrop-filter: blur(32px) saturate(130%);
-  -webkit-backdrop-filter: blur(32px) saturate(130%);
-  border: 1px solid rgba(255, 255, 255, 0.085);
-  border-top-color: rgba(255, 255, 255, 0.145);
+  backdrop-filter: blur(16px) saturate(122%);
+  -webkit-backdrop-filter: blur(16px) saturate(122%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-top-color: rgba(255, 255, 255, 0.15);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.12),
     inset 0 -1px 0 rgba(255, 255, 255, 0.025),
@@ -407,12 +369,12 @@ input:focus-visible {
 .sidebar-drawer-surface {
   background: linear-gradient(
     168deg,
-    rgba(24, 30, 38, 0.92) 0%,
-    rgba(18, 23, 30, 0.88) 60%,
-    rgba(14, 18, 24, 0.86) 100%
+    rgba(24, 30, 38, 0.94) 0%,
+    rgba(18, 23, 30, 0.91) 60%,
+    rgba(14, 18, 24, 0.89) 100%
   );
-  backdrop-filter: blur(32px) saturate(130%);
-  -webkit-backdrop-filter: blur(32px) saturate(130%);
+  backdrop-filter: blur(16px) saturate(122%);
+  -webkit-backdrop-filter: blur(16px) saturate(122%);
   border: 1px solid rgba(255, 255, 255, 0.11);
   border-top-color: rgba(255, 255, 255, 0.16);
   box-shadow:
@@ -424,12 +386,12 @@ input:focus-visible {
   .sidebar-drawer-surface {
     background: linear-gradient(
       165deg,
-      rgba(26, 33, 42, 0.56) 0%,
-      rgba(19, 24, 31, 0.48) 54%,
-      rgba(15, 19, 25, 0.44) 100%
+      rgba(26, 33, 42, 0.68) 0%,
+      rgba(19, 24, 31, 0.62) 54%,
+      rgba(15, 19, 25, 0.58) 100%
     );
-    backdrop-filter: blur(28px) saturate(130%);
-    -webkit-backdrop-filter: blur(28px) saturate(130%);
+    backdrop-filter: blur(16px) saturate(122%);
+    -webkit-backdrop-filter: blur(16px) saturate(122%);
     border: 1px solid rgba(255, 255, 255, 0.1);
     border-top-color: rgba(255, 255, 255, 0.15);
     box-shadow:
@@ -439,33 +401,31 @@ input:focus-visible {
   }
 }
 
-/* Dark Frosted Pill */
+/* Dark Frosted Pill (lightweight translucent satin surface for instant hover/click responsiveness) */
 .glass-pill {
   background: linear-gradient(
     180deg,
-    rgba(30, 38, 48, 0.62) 0%,
-    rgba(21, 27, 35, 0.54) 100%
+    rgba(30, 38, 48, 0.78) 0%,
+    rgba(21, 27, 35, 0.72) 100%
   );
-  backdrop-filter: blur(22px) saturate(128%);
-  -webkit-backdrop-filter: blur(22px) saturate(128%);
   border: 1px solid rgba(255, 255, 255, 0.11);
   border-top-color: rgba(255, 255, 255, 0.16);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.12),
     0 10px 24px rgba(4, 7, 11, 0.32);
   transition:
-    background-color 220ms ease,
-    border-color 220ms ease,
-    box-shadow 240ms var(--ease-sanctuary),
-    color 180ms ease,
-    transform 220ms var(--ease-sanctuary);
+    background-color 180ms ease,
+    border-color 180ms ease,
+    box-shadow 200ms var(--ease-sanctuary),
+    color 160ms ease,
+    transform 180ms var(--ease-sanctuary);
 }
 
 .glass-pill:hover:not(:disabled) {
   background: linear-gradient(
     180deg,
-    rgba(40, 50, 62, 0.78) 0%,
-    rgba(29, 36, 46, 0.7) 100%
+    rgba(40, 50, 62, 0.88) 0%,
+    rgba(29, 36, 46, 0.82) 100%
   );
   border-color: rgba(255, 255, 255, 0.18);
   box-shadow:
@@ -479,9 +439,7 @@ input:focus-visible {
 
 /* Recessed Smoked Dark-Glass Input */
 .glass-input {
-  background: rgba(11, 14, 18, 0.56);
-  backdrop-filter: blur(18px) saturate(120%);
-  -webkit-backdrop-filter: blur(18px) saturate(120%);
+  background: rgba(11, 14, 18, 0.68);
   border: 1px solid rgba(255, 255, 255, 0.1);
   box-shadow:
     inset 0 1px 3px rgba(0, 0, 0, 0.36),
@@ -604,18 +562,24 @@ input:focus-visible {
 }
 
 .hero-vinyl-spin {
-  animation: vinylAmbientSpin 42s linear infinite;
+  animation: vinylAmbientSpin 48s linear infinite;
   will-change: transform;
 }
 
-.hero-vinyl-sharp-mask {
-  mask-image: linear-gradient(to bottom, #000000 0%, #000000 54%, rgba(0, 0, 0, 0.28) 76%, transparent 92%);
-  -webkit-mask-image: linear-gradient(to bottom, #000000 0%, #000000 54%, rgba(0, 0, 0, 0.28) 76%, transparent 92%);
+.hero-vinyl-lower-fade {
+  mask-image: linear-gradient(to bottom, #000000 0%, #000000 66%, rgba(0, 0, 0, 0.52) 88%, rgba(0, 0, 0, 0.22) 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000000 0%, #000000 66%, rgba(0, 0, 0, 0.52) 88%, rgba(0, 0, 0, 0.22) 100%);
 }
 
-.hero-vinyl-bokeh-mask {
-  mask-image: linear-gradient(to bottom, transparent 42%, rgba(0, 0, 0, 0.65) 68%, #000000 100%);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 42%, rgba(0, 0, 0, 0.65) 68%, #000000 100%);
+@keyframes countdownPop {
+  0% { opacity: 0; transform: scale(1.38); }
+  22% { opacity: 1; transform: scale(1); }
+  85% { opacity: 1; transform: scale(0.96); }
+  100% { opacity: 0.2; transform: scale(0.9); }
+}
+
+.countdown-digit-pop {
+  animation: countdownPop 980ms var(--ease-sanctuary) forwards;
 }
 
 /* Soft translucent silver-mist fade from 0.08 down to 0.01 toward lower baseline */
@@ -844,9 +808,8 @@ input:focus-visible {
 .spatial-card-slot {
   transform-style: preserve-3d;
   transition:
-    transform 680ms var(--ease-sanctuary),
-    opacity 500ms ease,
-    filter 500ms ease;
+    transform 520ms var(--ease-sanctuary),
+    opacity 400ms ease;
   will-change: transform, opacity;
 }
 
@@ -861,33 +824,29 @@ input:focus-visible {
     ),
     linear-gradient(
       165deg,
-      rgba(30, 38, 48, 0.72) 0%,
-      rgba(20, 25, 32, 0.66) 58%,
-      rgba(15, 19, 25, 0.62) 100%
+      rgba(30, 38, 48, 0.86) 0%,
+      rgba(20, 25, 32, 0.82) 58%,
+      rgba(15, 19, 25, 0.78) 100%
     );
-  backdrop-filter: blur(28px) saturate(130%);
-  -webkit-backdrop-filter: blur(28px) saturate(130%);
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-top-color: rgba(255, 255, 255, 0.18);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.15),
-    0 28px 64px -14px rgba(4, 7, 11, 0.62);
-  transition: box-shadow 650ms var(--ease-sanctuary), border-color 360ms ease;
+    0 24px 52px -14px rgba(4, 7, 11, 0.62);
+  transition: box-shadow 500ms var(--ease-sanctuary), border-color 300ms ease;
 }
 
 .spatial-monolith-wing {
   background: linear-gradient(
     165deg,
-    rgba(24, 30, 38, 0.54) 0%,
-    rgba(16, 20, 26, 0.48) 100%
+    rgba(24, 30, 38, 0.82) 0%,
+    rgba(16, 20, 26, 0.76) 100%
   );
-  backdrop-filter: blur(22px) saturate(125%);
-  -webkit-backdrop-filter: blur(22px) saturate(125%);
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-top-color: rgba(255, 255, 255, 0.13);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    0 20px 44px -14px rgba(4, 7, 11, 0.5);
+    0 18px 36px -14px rgba(4, 7, 11, 0.48);
 }
 
 .flip-inner {
@@ -895,7 +854,7 @@ input:focus-visible {
   width: 100%;
   height: 100%;
   transform-style: preserve-3d;
-  transition: transform 700ms var(--ease-sanctuary);
+  transition: transform 620ms var(--ease-sanctuary);
 }
 
 .flip-inner.is-flipped {
@@ -914,27 +873,19 @@ input:focus-visible {
   transform: rotateY(180deg);
 }
 
-@keyframes stageAuraPulse {
-  0%, 100% { opacity: 0.34; transform: scale(0.96); }
-  50% { opacity: 0.56; transform: scale(1.05); }
-}
-
 .stage-aura {
   background: radial-gradient(
     circle at 50% 48%,
-    color-mix(in srgb, var(--ambient-primary) 55%, rgba(164, 184, 204, 0.16)) 0%,
-    color-mix(in srgb, var(--ambient-secondary) 28%, transparent) 52%,
-    transparent 74%
+    color-mix(in srgb, var(--ambient-primary) 52%, rgba(164, 184, 204, 0.14)) 0%,
+    color-mix(in srgb, var(--ambient-secondary) 24%, transparent) 46%,
+    transparent 70%
   );
-  filter: blur(54px);
-  animation: stageAuraPulse 5.4s ease-in-out infinite;
-  will-change: transform, opacity;
+  opacity: 0.48;
+  transition: opacity 600ms ease;
 }
 
 .stage-aura-paused {
-  animation-play-state: paused;
   opacity: 0.25;
-  transition: opacity 600ms ease;
 }
 
 /* Sculptural Matte Charcoal-Indigo Peeking Vinyl Disc */

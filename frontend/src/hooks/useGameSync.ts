@@ -76,13 +76,20 @@ export function useGameSync({
 
   const gameAudioRef = useRef<HTMLAudioElement | null>(null);
   const preloadAudioRef = useRef<HTMLAudioElement | null>(null);
-  const loadedTokenRef = useRef<string | null>(null);
+  const loadedRoundKeyRef = useRef<string | null>(null);
   const preloadedUrlRef = useRef<string | null>(null);
   const scheduledPlayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const roundCleanupRef = useRef<(() => void) | null>(null);
+  const volumeRef = useRef(volume);
+  const isMutedRef = useRef(isMuted);
   const onToastRef = useRef(onToast);
   useEffect(() => {
     onToastRef.current = onToast;
   }, [onToast]);
+  useEffect(() => {
+    volumeRef.current = volume;
+    isMutedRef.current = isMuted;
+  }, [volume, isMuted]);
 
   // Apply room volume & mute to the Guess the Song audio element
   useEffect(() => {
@@ -92,21 +99,29 @@ export function useGameSync({
     }
   }, [volume, isMuted]);
 
-  const stopGameAudio = useCallback(() => {
+  const clearRoundHandlers = useCallback(() => {
     if (scheduledPlayTimerRef.current) {
       clearTimeout(scheduledPlayTimerRef.current);
       scheduledPlayTimerRef.current = null;
     }
+    if (roundCleanupRef.current) {
+      roundCleanupRef.current();
+      roundCleanupRef.current = null;
+    }
+  }, []);
+
+  const stopGameAudio = useCallback(() => {
+    clearRoundHandlers();
     const audio = gameAudioRef.current;
     if (audio) {
       audio.pause();
       audio.removeAttribute('src');
       audio.load();
     }
-    loadedTokenRef.current = null;
+    loadedRoundKeyRef.current = null;
     setGtsAudioPlaying(false);
     setGtsAudioAutoplayBlocked(false);
-  }, []);
+  }, [clearRoundHandlers]);
 
   // Cleanup audio on unmount
   useEffect(() => {
@@ -216,8 +231,11 @@ export function useGameSync({
       return;
     }
 
-    // Preload next round's opaque audio buffer during reveal phase
-    if (gameState.phase === 'reveal' && gameState.nextPreloadAudioUrl) {
+    // Preload next round's verified opaque audio buffer during countdown (Round 1) & reveal phases
+    if (
+      (gameState.phase === 'countdown' || gameState.phase === 'reveal') &&
+      gameState.nextPreloadAudioUrl
+    ) {
       const fullPreloadUrl = `${BACKEND_URL}${gameState.nextPreloadAudioUrl}`;
       if (preloadedUrlRef.current !== fullPreloadUrl && preloadAudioRef.current) {
         preloadedUrlRef.current = fullPreloadUrl;
@@ -226,7 +244,11 @@ export function useGameSync({
       }
     }
 
-    if (gameState.phase === 'loading' || gameState.phase === 'finished') {
+    if (
+      gameState.phase === 'loading' ||
+      gameState.phase === 'countdown' ||
+      gameState.phase === 'finished'
+    ) {
       stopGameAudio();
       return;
     }
@@ -238,80 +260,141 @@ export function useGameSync({
     const audio = gameAudioRef.current;
     if (!audio) return;
 
-    const fullAudioUrl = `${BACKEND_URL}${gameState.audioUrl}`;
-    const isNewRound = loadedTokenRef.current !== gameState.roundToken;
-
-    if (isNewRound) {
-      loadedTokenRef.current = gameState.roundToken;
-      setGtsAudioAutoplayBlocked(false);
-
-      if (scheduledPlayTimerRef.current) {
-        clearTimeout(scheduledPlayTimerRef.current);
-        scheduledPlayTimerRef.current = null;
-      }
-
-      audio.volume = isMuted ? 0 : Math.min(1, Math.max(0, volume / 100));
-      audio.src = fullAudioUrl;
-      audio.load();
-
-      const startPlaybackAligned = () => {
-        const elapsedSec = Math.max(
-          0,
-          (getServerTime() - gameState.roundStartServerTime) / 1000
-        );
-        const targetPos = Math.max(0, (gameState.clipStartOffsetSec || 0) + elapsedSec);
-
-        const trySeekAndPlay = () => {
-          try {
-            if (audio.readyState >= 1 && targetPos > 0.2) {
-              const clamped =
-                Number.isFinite(audio.duration) && audio.duration > 1
-                  ? Math.min(targetPos, Math.max(0, audio.duration - 0.5))
-                  : targetPos;
-              audio.currentTime = clamped;
-            }
-          } catch {
-            // ignore
-          }
-          audio
-            .play()
-            .then(() => {
-              setGtsAudioPlaying(true);
-              setGtsAudioAutoplayBlocked(false);
-            })
-            .catch((err) => {
-              if (err?.name === 'NotAllowedError') {
-                setGtsAudioAutoplayBlocked(true);
-                setGtsAudioPlaying(false);
-              }
-            });
-        };
-
-        if (audio.readyState >= 1) {
-          trySeekAndPlay();
-        } else {
-          const onMeta = () => {
-            audio.removeEventListener('loadedmetadata', onMeta);
-            trySeekAndPlay();
-          };
-          audio.addEventListener('loadedmetadata', onMeta);
-          // Fallback play attempt in case browser streams before loadedmetadata
-          audio.play().catch((err) => {
-            if (err?.name === 'NotAllowedError') {
-              setGtsAudioAutoplayBlocked(true);
-            }
-          });
-        }
-      };
-
-      const delayMs = gameState.roundStartServerTime - getServerTime();
-      if (delayMs > 45 && gameState.phase === 'playing') {
-        scheduledPlayTimerRef.current = setTimeout(startPlaybackAligned, delayMs);
-      } else {
-        startPlaybackAligned();
-      }
+    const roundKey = `${gameState.startedAt}:${gameState.roundIndex}:${gameState.roundToken}`;
+    if (loadedRoundKeyRef.current === roundKey) {
+      return;
     }
-  }, [gameState, isMuted, volume, stopGameAudio]);
+
+    // Tear down any lingering handlers from the previous round BEFORE starting this round
+    clearRoundHandlers();
+    loadedRoundKeyRef.current = roundKey;
+    setGtsAudioAutoplayBlocked(false);
+
+    const baseAudioUrl = `${BACKEND_URL}${gameState.audioUrl}`;
+    const roundStartServerTime = gameState.roundStartServerTime;
+    const clipStartOffsetSec = gameState.clipStartOffsetSec || 0;
+    let cancelled = false;
+    let retryCount = 0;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let activeMetaHandler: (() => void) | null = null;
+
+    const detachMeta = () => {
+      if (activeMetaHandler) {
+        audio.removeEventListener('loadedmetadata', activeMetaHandler);
+        audio.removeEventListener('canplay', activeMetaHandler);
+        activeMetaHandler = null;
+      }
+    };
+
+    const seekAndPlay = () => {
+      if (cancelled || loadedRoundKeyRef.current !== roundKey) return;
+      detachMeta();
+
+      const elapsedSec = Math.max(0, (getServerTime() - roundStartServerTime) / 1000);
+      const targetPos = Math.max(0, clipStartOffsetSec + elapsedSec);
+
+      try {
+        if (audio.readyState >= 1 && targetPos > 0.35) {
+          const clamped =
+            Number.isFinite(audio.duration) && audio.duration > 1
+              ? Math.min(targetPos, Math.max(0, audio.duration - 0.5))
+              : targetPos;
+          if (Math.abs(audio.currentTime - clamped) > 0.35) {
+            audio.currentTime = clamped;
+          }
+        }
+      } catch {
+        // ignore seek edge case
+      }
+
+      audio.volume = isMutedRef.current ? 0 : Math.min(1, Math.max(0, volumeRef.current / 100));
+      audio
+        .play()
+        .then(() => {
+          if (cancelled) return;
+          setGtsAudioPlaying(true);
+          setGtsAudioAutoplayBlocked(false);
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          if (err?.name === 'NotAllowedError') {
+            setGtsAudioAutoplayBlocked(true);
+            setGtsAudioPlaying(false);
+          } else if (err?.name !== 'AbortError') {
+            scheduleRetry();
+          }
+        });
+    };
+
+    const startPlaybackAligned = () => {
+      if (cancelled || loadedRoundKeyRef.current !== roundKey) return;
+      if (audio.readyState >= 1) {
+        seekAndPlay();
+      } else {
+        detachMeta();
+        activeMetaHandler = () => {
+          seekAndPlay();
+        };
+        audio.addEventListener('loadedmetadata', activeMetaHandler, { once: true });
+        audio.addEventListener('canplay', activeMetaHandler, { once: true });
+      }
+    };
+
+    const scheduleRetry = () => {
+      if (cancelled || loadedRoundKeyRef.current !== roundKey) return;
+      if (retryCount >= 2) return;
+      retryCount += 1;
+      if (retryTimer) clearTimeout(retryTimer);
+      retryTimer = setTimeout(() => {
+        if (cancelled || loadedRoundKeyRef.current !== roundKey) return;
+        audio.pause();
+        audio.src = `${baseAudioUrl}?r=${retryCount}`;
+        audio.load();
+        startPlaybackAligned();
+      }, 450 * retryCount);
+    };
+
+    const onAudioError = () => {
+      if (cancelled || loadedRoundKeyRef.current !== roundKey) return;
+      scheduleRetry();
+    };
+
+    const onAudioStalled = () => {
+      if (cancelled || loadedRoundKeyRef.current !== roundKey) return;
+      if (audio.paused && audio.readyState < 3) {
+        scheduleRetry();
+      }
+    };
+
+    audio.addEventListener('error', onAudioError);
+    audio.addEventListener('stalled', onAudioStalled);
+
+    roundCleanupRef.current = () => {
+      cancelled = true;
+      detachMeta();
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+      audio.removeEventListener('error', onAudioError);
+      audio.removeEventListener('stalled', onAudioStalled);
+    };
+
+    audio.pause();
+    audio.volume = isMutedRef.current ? 0 : Math.min(1, Math.max(0, volumeRef.current / 100));
+    audio.src = baseAudioUrl;
+    audio.load();
+
+    const delayMs = roundStartServerTime - getServerTime();
+    if (delayMs > 45 && gameState.phase === 'playing') {
+      scheduledPlayTimerRef.current = setTimeout(() => {
+        scheduledPlayTimerRef.current = null;
+        startPlaybackAligned();
+      }, delayMs);
+    } else {
+      startPlaybackAligned();
+    }
+  }, [gameState, clearRoundHandlers, stopGameAudio]);
 
   // Listen to native play/pause events on game audio
   useEffect(() => {
@@ -334,7 +417,9 @@ export function useGameSync({
   const isGtsMasked = Boolean(
     gameState &&
       gameState.type === 'guess_the_song' &&
-      (gameState.phase === 'loading' || gameState.phase === 'playing')
+      (gameState.phase === 'loading' ||
+        gameState.phase === 'countdown' ||
+        gameState.phase === 'playing')
   );
 
   useEffect(() => {

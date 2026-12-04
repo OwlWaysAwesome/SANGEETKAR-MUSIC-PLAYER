@@ -61,7 +61,7 @@ export type LoopMode = 'off' | 'track' | 'queue';
 
 export type GameType = 'globle' | 'guess_the_song';
 export type GlobleThermalTier = 'cold' | 'medium' | 'warm' | 'hot' | 'correct';
-export type GloblePhase = 'playing' | 'round_reveal' | 'finished';
+export type GloblePhase = 'countdown' | 'playing' | 'round_reveal' | 'finished';
 export type GtsPoolId =
   | 'global-hits'
   | 'bollywood-desi'
@@ -70,7 +70,7 @@ export type GtsPoolId =
   | 'indie-chill'
   | 'pop-classics'
   | 'custom';
-export type GtsPhase = 'loading' | 'playing' | 'reveal' | 'finished';
+export type GtsPhase = 'loading' | 'countdown' | 'playing' | 'reveal' | 'finished';
 export type GtsDifficulty = 'easy' | 'medium' | 'hard' | 'custom';
 export type GtsAnswerMode = 'multiple_choice' | 'manual';
 export type GtsGuessTarget = 'title' | 'artist' | 'both' | 'mixed';
@@ -148,6 +148,10 @@ export interface GlobleClientState {
   standings: GlobleStandingEntry[];
   winner?: GlobleStandingEntry | null;
   startedAt: number;
+  countdownEndsServerTime?: number;
+  roundEndsServerTime?: number;
+  roundDurationMs: number;
+  timedOut?: boolean;
 }
 
 export interface GtsChoiceOption {
@@ -213,6 +217,7 @@ export interface GtsClientState {
   clipStartOffsetSec: number;
   roundStartServerTime: number;
   roundDurationMs: number;
+  countdownEndsServerTime?: number;
   revealEndsServerTime?: number;
   nextPreloadAudioUrl?: string | null;
   choices?: GtsChoiceOption[];

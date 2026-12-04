@@ -542,7 +542,7 @@ const GamesDrawerPanel: React.FC<GamesDrawerPanelProps> = ({
               Globle
             </h3>
             <p className="text-[11.5px] text-[#F5F7FA]/58 mt-0.5 leading-relaxed">
-              3 rounds · 10 private guesses per country. Everyone gets the same hidden nation while music keeps playing.
+              3 rounds · 3 min &amp; 10 private guesses per country. Room music keeps playing softly in the background.
             </p>
           </div>
         </div>

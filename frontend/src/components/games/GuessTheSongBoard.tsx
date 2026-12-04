@@ -22,6 +22,7 @@ import type {
 } from '../../hooks/useGameSync';
 import type { GtsClientState, RoomUser } from '../../types/room';
 import { ConfettiBurst } from './ConfettiBurst';
+import GameCountdown from './GameCountdown';
 
 interface GuessTheSongBoardProps {
   game: GtsClientState;
@@ -69,11 +70,14 @@ const GuessTheSongBoard: React.FC<GuessTheSongBoardProps> = ({
   onEndGame,
 }) => {
   const [draft, setDraft] = useState('');
-  const [remainingMs, setRemainingMs] = useState(game.roundDurationMs);
+  const [secondsDisplay, setSecondsDisplay] = useState(() =>
+    Math.ceil((game.roundDurationMs || 25_000) / 1000)
+  );
   const [revealSecLeft, setRevealSecLeft] = useState(5);
   const [missPulse, setMissPulse] = useState(false);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const ringCircleRef = useRef<SVGCircleElement | null>(null);
 
   const myStatus = useMemo(
     () =>
@@ -116,7 +120,8 @@ const GuessTheSongBoard: React.FC<GuessTheSongBoardProps> = ({
     }
   }, [lastChoiceFeedback]);
 
-  // Smooth 60fps NTP-aligned countdown ring ticker during playing & reveal phases
+  // Smooth 60fps NTP-aligned countdown ring: mutates SVG strokeDashoffset via ref (zero 60fps React re-renders!)
+  // and only triggers a React state update when the displayed integer second changes.
   useEffect(() => {
     if (game.phase !== 'playing' && game.phase !== 'reveal') return;
     let rafId = 0;
@@ -126,10 +131,18 @@ const GuessTheSongBoard: React.FC<GuessTheSongBoardProps> = ({
       if (game.phase === 'playing') {
         const endAt = game.roundStartServerTime + game.roundDurationMs;
         const left = Math.max(0, Math.min(game.roundDurationMs, endAt - now));
-        setRemainingMs(left);
+        const nextSec = Math.ceil(left / 1000);
+        setSecondsDisplay((prev) => (prev === nextSec ? prev : nextSec));
+
+        if (ringCircleRef.current && game.roundDurationMs > 0) {
+          const ratio = Math.max(0, Math.min(1, left / game.roundDurationMs));
+          ringCircleRef.current.style.strokeDashoffset = String(
+            RING_CIRCUMFERENCE * (1 - ratio)
+          );
+        }
       } else if (game.phase === 'reveal' && game.revealEndsServerTime) {
         const leftSec = Math.max(0, Math.ceil((game.revealEndsServerTime - now) / 1000));
-        setRevealSecLeft(leftSec);
+        setRevealSecLeft((prev) => (prev === leftSec ? prev : leftSec));
       }
       rafId = requestAnimationFrame(tick);
     };
@@ -146,13 +159,6 @@ const GuessTheSongBoard: React.FC<GuessTheSongBoardProps> = ({
     onSubmitGuess(cleaned);
     setDraft('');
   };
-
-  const progressRatio =
-    game.roundDurationMs > 0
-      ? Math.max(0, Math.min(1, remainingMs / game.roundDurationMs))
-      : 0;
-  const strokeOffset = RING_CIRCUMFERENCE * (1 - progressRatio);
-  const secondsDisplay = Math.ceil(remainingMs / 1000);
 
   const promptHeading = useMemo(() => {
     if (game.roundPromptType === 'artist') return 'Name the artist';
@@ -277,7 +283,13 @@ const GuessTheSongBoard: React.FC<GuessTheSongBoardProps> = ({
 
       {/* Center Stage Content */}
       <div className="flex-1 min-h-0 w-full flex flex-col items-center justify-center relative py-1">
-        {game.phase === 'finished' ? (
+        {game.phase === 'countdown' ? (
+          <GameCountdown
+            title="Guess the Song"
+            subtitle={`${game.poolLabel} · ${DIFFICULTY_LABEL[game.difficulty] || 'Hard'} · ${game.totalRounds} rounds`}
+            countdownEndsServerTime={game.countdownEndsServerTime}
+          />
+        ) : game.phase === 'finished' ? (
           /* ================= FINISHED PODIUM VIEW ================= */
           <div className="w-full max-w-md frosted-anchor rounded-[26px] p-5 sm:p-6 flex flex-col items-center text-center gap-4 popover-enter">
             <div className="relative flex flex-col items-center">
@@ -427,6 +439,7 @@ const GuessTheSongBoard: React.FC<GuessTheSongBoardProps> = ({
                 />
                 {game.phase === 'playing' && (
                   <circle
+                    ref={ringCircleRef}
                     cx="102"
                     cy="102"
                     r={RING_RADIUS}
@@ -435,7 +448,7 @@ const GuessTheSongBoard: React.FC<GuessTheSongBoardProps> = ({
                     strokeWidth="3.5"
                     strokeLinecap="round"
                     strokeDasharray={RING_CIRCUMFERENCE}
-                    strokeDashoffset={strokeOffset}
+                    strokeDashoffset={0}
                     style={{ transition: 'stroke 240ms ease' }}
                   />
                 )}
@@ -731,4 +744,4 @@ const GuessTheSongBoard: React.FC<GuessTheSongBoardProps> = ({
   );
 };
 
-export default GuessTheSongBoard;
+export default React.memo(GuessTheSongBoard);

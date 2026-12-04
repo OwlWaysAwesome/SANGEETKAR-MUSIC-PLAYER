@@ -12,9 +12,12 @@ import TopBar from './room/TopBar';
 import PlayerStage from './room/PlayerStage';
 import PlaybackBar from './room/PlaybackBar';
 import Sidebar, { type QueueSubView, type SidebarTab } from './room/Sidebar';
+import LeaveRoomModal from './room/LeaveRoomModal';
+import MiniPlayerBar from './room/MiniPlayerBar';
 import GlobleBoard from './games/GlobleBoard';
 import GuessTheSongBoard from './games/GuessTheSongBoard';
 import GuestNameModal from './GuestNameModal';
+import type { Track } from '../types/room';
 
 const RECENT_ROOMS_KEY = 'sangeetkar_recent_rooms';
 const DEFAULT_PALETTE = { primary: '#24303d', secondary: '#182029', tertiary: '#202a35' };
@@ -78,9 +81,19 @@ function buildAmbientPalette(
 
 interface RoomProps {
   roomId: string;
+  isMinimized?: boolean;
+  onMinimize?: () => void;
+  onExpand?: () => void;
+  onRoomClosed?: () => void;
 }
 
-const Room: React.FC<RoomProps> = ({ roomId }) => {
+const Room: React.FC<RoomProps> = ({
+  roomId,
+  isMinimized = false,
+  onMinimize,
+  onExpand,
+  onRoomClosed,
+}) => {
   const navigate = useNavigate();
   const { showToast } = useToast();
   const {
@@ -98,8 +111,10 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
   const [queueView, setQueueView] = useState<QueueSubView>('upnext');
   const [showLyrics, setShowLyrics] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
+  const [showLeaveModal, setShowLeaveModal] = useState(false);
   const [isPeekingDeck, setIsPeekingDeck] = useState(false);
   const [maskMediaMetadata, setMaskMediaMetadata] = useState(false);
+  const [musicVolumeScale, setMusicVolumeScale] = useState(1);
   const [failedThumbVideoId, setFailedThumbVideoId] = useState<string | null>(null);
   const [ambientPalette, setAmbientPalette] = useState(DEFAULT_PALETTE);
   const [veilLayers, setVeilLayers] = useState<[string | null, string | null]>([null, null]);
@@ -118,6 +133,14 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
     recordRecentRoom(roomId);
   }, [roomId]);
 
+  const exitToLobby = useCallback(() => {
+    if (onRoomClosed) {
+      onRoomClosed();
+    } else {
+      navigate('/');
+    }
+  }, [navigate, onRoomClosed]);
+
   const handleForceDisconnect = useCallback(
     (reason: string) => {
       const msg =
@@ -127,9 +150,9 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
           ? 'The host ended this listening room.'
           : 'You were removed from the room.';
       showToast(msg, 'warning', 4500);
-      navigate('/');
+      exitToLobby();
     },
-    [navigate, showToast]
+    [exitToLobby, showToast]
   );
 
   const sync = useRoomSync({
@@ -137,6 +160,7 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
     identity,
     directStreamAvailable,
     maskMediaMetadata,
+    volumeScale: musicVolumeScale,
     onForceDisconnect: handleForceDisconnect,
     onToast: showToast,
   });
@@ -151,6 +175,12 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
   useEffect(() => {
     setMaskMediaMetadata(game.isGtsMasked);
   }, [game.isGtsMasked]);
+
+  // Smoothly duck background room music while any game is active (never cuts abruptly when game starts)
+  const shouldDuckMusic = Boolean(game.gameState);
+  useEffect(() => {
+    setMusicVolumeScale(shouldDuckMusic ? 0.25 : 1);
+  }, [shouldDuckMusic]);
 
   // Automatically reveal the game board when a new game starts or switches mode
   useEffect(() => {
@@ -169,7 +199,7 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
   }, [game.gameState?.type]);
 
   // Mark room chat messages as read while viewing Chat tab
-  const isViewingChat = isSidebarOpen && sidebarTab === 'chat';
+  const isViewingChat = !isMinimized && isSidebarOpen && sidebarTab === 'chat';
   useEffect(() => {
     if (isViewingChat) {
       setReadChatCount(sync.messages.length);
@@ -302,6 +332,10 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
   }, []);
 
   const focusSearch = useCallback(() => {
+    if (isGtsActive) {
+      showToast('Adding songs is disabled while playing Guess the Song.', 'warning', 2600);
+      return;
+    }
     if (typeof window !== 'undefined' && window.innerWidth >= 768) {
       desktopSearchInputRef.current?.focus();
     } else {
@@ -309,7 +343,73 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
       setSidebarTab('queue');
       setTimeout(() => mobileSearchInputRef.current?.focus(), 100);
     }
-  }, []);
+  }, [isGtsActive, showToast]);
+
+  const guardedAddToQueue = useCallback(
+    (track: Track, playNext?: boolean) => {
+      if (isGtsActive) {
+        showToast('Adding songs is disabled while playing Guess the Song.', 'warning', 2600);
+        return;
+      }
+      sync.addToQueue(track, playNext);
+    },
+    [isGtsActive, showToast, sync]
+  );
+
+  const guardedAddBulkToQueue = useCallback(
+    (tracks: Track[]) => {
+      if (isGtsActive) {
+        showToast('Adding songs is disabled while playing Guess the Song.', 'warning', 2600);
+        return;
+      }
+      sync.addBulkToQueue(tracks);
+    },
+    [isGtsActive, showToast, sync]
+  );
+
+  const guardedSuggestTrack = useCallback(
+    (track: Track) => {
+      if (isGtsActive) {
+        showToast('Suggesting songs is disabled while playing Guess the Song.', 'warning', 2600);
+        return;
+      }
+      sync.suggestTrack(track);
+    },
+    [isGtsActive, showToast, sync]
+  );
+
+  const guardedSuggestPlaylist = useCallback(
+    (title: string, tracks: Track[]) => {
+      if (isGtsActive) {
+        showToast('Suggesting songs is disabled while playing Guess the Song.', 'warning', 2600);
+        return;
+      }
+      sync.suggestPlaylist(title, tracks);
+    },
+    [isGtsActive, showToast, sync]
+  );
+
+  const guardedVoteSuggestion = useCallback(
+    (suggestionId: string) => {
+      if (isGtsActive) {
+        showToast('Voting on song requests is paused during Guess the Song.', 'warning', 2600);
+        return;
+      }
+      sync.voteSuggestion(suggestionId);
+    },
+    [isGtsActive, showToast, sync]
+  );
+
+  const guardedApproveSuggestion = useCallback(
+    (suggestionId: string, playNext?: boolean) => {
+      if (isGtsActive) {
+        showToast('Approving song requests is disabled during Guess the Song.', 'warning', 2600);
+        return;
+      }
+      sync.approveSuggestion(suggestionId, playNext);
+    },
+    [isGtsActive, showToast, sync]
+  );
 
   const openChat = useCallback(() => {
     setSidebarTab('chat');
@@ -317,9 +417,11 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
     setTimeout(() => chatInputRef.current?.focus(), 80);
   }, []);
 
-  // Auto-focus chat input & type directly whenever the Chat window is open (paused when a game board is active on center stage)
+  // Auto-focus chat input & type directly whenever the Chat window is open (paused when a game board or modal is active or player is minimized)
   useEffect(() => {
-    if (!isViewingChat || showGameBoard || needsNickname || showProfileModal) return;
+    if (isMinimized || !isViewingChat || showGameBoard || needsNickname || showProfileModal || showLeaveModal) {
+      return;
+    }
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -343,29 +445,43 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isViewingChat, showGameBoard, needsNickname, showProfileModal]);
+  }, [isMinimized, isViewingChat, showGameBoard, needsNickname, showProfileModal, showLeaveModal]);
 
   const handleCopyInvite = useCallback(() => {
-    navigator.clipboard.writeText(window.location.href);
+    const inviteUrl = `${window.location.origin}/room/${roomId}`;
+    navigator.clipboard.writeText(inviteUrl);
     showToast('Room invite link copied. Send it to friends!', 'success', 2600);
-  }, [showToast]);
+  }, [roomId, showToast]);
 
-  const handleLeaveOrDelete = () => {
-    if (sync.isHost) {
-      if (window.confirm('End this room for everyone?')) {
-        sync.deleteRoom();
-        navigate('/');
-      }
+  const handleOpenLeaveModal = useCallback(() => {
+    setShowLeaveModal(true);
+  }, []);
+
+  const handleMinimize = useCallback(() => {
+    setShowLeaveModal(false);
+    if (onMinimize) {
+      onMinimize();
     } else {
-      sync.leaveRoom();
       navigate('/');
     }
-  };
+  }, [navigate, onMinimize]);
 
-  const handleOpenPeople = () => {
+  const handleConfirmLeave = useCallback(() => {
+    setShowLeaveModal(false);
+    sync.leaveRoom();
+    exitToLobby();
+  }, [exitToLobby, sync]);
+
+  const handleConfirmEndRoom = useCallback(() => {
+    setShowLeaveModal(false);
+    sync.deleteRoom();
+    exitToLobby();
+  }, [exitToLobby, sync]);
+
+  const handleOpenPeople = useCallback(() => {
     setSidebarTab('people');
     setIsSidebarOpen(true);
-  };
+  }, []);
 
   const handleMobileOpenSheet = (mode: 'search' | 'queue' | 'chat' | 'people' | 'games') => {
     if (mode === 'people') {
@@ -381,7 +497,9 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
     } else if (mode === 'search') {
       setSidebarTab('queue');
       setIsSidebarOpen(true);
-      setTimeout(() => mobileSearchInputRef.current?.focus(), 120);
+      if (!isGtsActive) {
+        setTimeout(() => mobileSearchInputRef.current?.focus(), 120);
+      }
     } else {
       setSidebarTab('queue');
       setIsSidebarOpen(true);
@@ -403,56 +521,16 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
     game.gameState?.type === 'guess_the_song'
       ? game.gameState.phase === 'reveal' && game.gameState.revealTrack
         ? `${game.gameState.revealTrack.artist} · Round ${game.gameState.roundIndex} of ${game.gameState.totalRounds}`
+        : game.gameState.phase === 'countdown'
+        ? `${game.gameState.poolLabel} · Starting soon`
         : game.gameState.roundIndex > 0
         ? `${game.gameState.poolLabel} · Round ${game.gameState.roundIndex} of ${game.gameState.totalRounds}`
         : `Loading ${game.gameState.poolLabel}`
       : '';
 
   return (
-    <div
-      className="ambient-theme-root h-[100dvh] w-full flex flex-col bg-[#0B0E12] text-[#F5F7FA] relative overflow-hidden"
-      style={
-        {
-          '--ambient-primary': activePalette.primary,
-          '--ambient-secondary': activePalette.secondary,
-          '--ambient-tertiary': activePalette.tertiary,
-        } as React.CSSProperties
-      }
-    >
-      {/* Calm Dark Mineral Obsidian Atmosphere with Ultra-Subtle Album-Art Tinting */}
-      <div className="ambient-stage" aria-hidden="true">
-        <div ref={ambientVeilRef} className="ambient-parallax-layer">
-          {veilLayers.map((layerUrl, idx) => (
-            <div
-              key={idx}
-              className={`ambient-art-veil ${
-                !game.isGtsMasked && thumbnailUrl && activeVeilIdx === idx && layerUrl
-                  ? 'is-active'
-                  : ''
-              }`}
-              style={layerUrl ? { backgroundImage: `url(${layerUrl})` } : undefined}
-            />
-          ))}
-          <div className={`ambient-aurora ${!sync.isPlaying ? 'is-paused' : ''}`}>
-            <div
-              className="ambient-orb ambient-orb-1"
-              style={{ backgroundColor: activePalette.primary }}
-            />
-            <div
-              className="ambient-orb ambient-orb-2"
-              style={{ backgroundColor: activePalette.secondary }}
-            />
-            <div
-              className="ambient-orb ambient-orb-3"
-              style={{ backgroundColor: activePalette.tertiary }}
-            />
-          </div>
-        </div>
-        <div className="ambient-vignette" />
-        <div className="mist-grain" />
-      </div>
-
-      {/* Hidden audio engines managed by useRoomSync & useGameSync */}
+    <>
+      {/* Hidden audio engines ALWAYS mounted in stable top-level positions so minimizing never interrupts audio */}
       <audio ref={sync.audioRef} preload="auto" playsInline className="hidden" />
       <audio ref={game.gameAudioRef} preload="auto" playsInline className="hidden" />
       <audio ref={game.preloadAudioRef} preload="auto" playsInline muted className="hidden" />
@@ -462,289 +540,376 @@ const Room: React.FC<RoomProps> = ({ roomId }) => {
         className="fixed bottom-0 right-0 w-px h-px opacity-[0.01] pointer-events-none overflow-hidden"
       />
 
-      {/* Top Navigation & Desktop Frosted Command Search */}
-      <TopBar
-        roomId={roomId}
-        isHost={sync.isHost}
-        canControl={sync.canControl}
-        allowGuestControl={sync.allowGuestControl}
-        queueCount={sync.queue.length}
-        suggestionCount={activeSuggestionCount}
-        isSidebarOpen={isSidebarOpen}
-        isBuffering={sync.isBuffering}
-        clockStats={sync.clockStats}
-        driftMs={sync.driftMs}
-        identity={identity}
-        searchInputRef={desktopSearchInputRef}
-        onGoHome={() => {
-          sync.leaveRoom();
-          navigate('/');
-        }}
-        onCopyInvite={handleCopyInvite}
-        onToggleGuestControl={sync.toggleGuestControl}
-        onForceResync={sync.forceResync}
-        onToggleSidebar={() => setIsSidebarOpen((v) => !v)}
-        onOpenProfileModal={() => setShowProfileModal(true)}
-        onLeaveOrDelete={handleLeaveOrDelete}
-        onAddToQueue={sync.addToQueue}
-        onAddBulkToQueue={sync.addBulkToQueue}
-        onSuggestTrack={sync.suggestTrack}
-        onSuggestPlaylist={sync.suggestPlaylist}
-        onAfterSearchAction={() => {
-          setSidebarTab('queue');
-          setQueueView('upnext');
-        }}
-        onAfterSuggestAction={() => {
-          setIsSidebarOpen(true);
-          setSidebarTab('queue');
-          setQueueView('requests');
-        }}
-        onToast={showToast}
-      />
+      {isMinimized ? (
+        <MiniPlayerBar
+          roomId={roomId}
+          currentTrack={sync.currentTrack}
+          thumbnailUrl={thumbnailUrl}
+          isPlaying={sync.isPlaying}
+          isMuted={sync.isMuted}
+          canControl={sync.canControl}
+          listenerCount={sync.users.length}
+          gameState={game.gameState}
+          isGtsActive={isGtsActive}
+          gtsAudioPlaying={game.gtsAudioPlaying}
+          mysteryTitle={mysteryTitle}
+          mysteryRoundLabel={mysteryRoundLabel}
+          onTogglePlay={sync.togglePlay}
+          onToggleMute={sync.toggleMute}
+          onExpand={() => onExpand?.()}
+          onRequestLeave={handleOpenLeaveModal}
+        />
+      ) : (
+        <div
+          className="ambient-theme-root h-[100dvh] w-full flex flex-col bg-[#0B0E12] text-[#F5F7FA] relative overflow-hidden"
+          style={
+            {
+              '--ambient-primary': activePalette.primary,
+              '--ambient-secondary': activePalette.secondary,
+              '--ambient-tertiary': activePalette.tertiary,
+            } as React.CSSProperties
+          }
+        >
+          {/* Calm Dark Mineral Obsidian Atmosphere with Ultra-Subtle Album-Art Tinting */}
+          <div className="ambient-stage" aria-hidden="true">
+            <div ref={ambientVeilRef} className="ambient-parallax-layer">
+              {veilLayers.map((layerUrl, idx) => (
+                <div
+                  key={idx}
+                  className={`ambient-art-veil ${
+                    !game.isGtsMasked && thumbnailUrl && activeVeilIdx === idx && layerUrl
+                      ? 'is-active'
+                      : ''
+                  }`}
+                  style={layerUrl ? { backgroundImage: `url(${layerUrl})` } : undefined}
+                />
+              ))}
+              <div className={`ambient-aurora ${!sync.isPlaying ? 'is-paused' : ''}`}>
+                <div
+                  className="ambient-orb ambient-orb-1"
+                  style={{ backgroundColor: activePalette.primary }}
+                />
+                <div
+                  className="ambient-orb ambient-orb-2"
+                  style={{ backgroundColor: activePalette.secondary }}
+                />
+                <div
+                  className="ambient-orb ambient-orb-3"
+                  style={{ backgroundColor: activePalette.tertiary }}
+                />
+              </div>
+            </div>
+            <div className="ambient-vignette" />
+            <div className="mist-grain" />
+          </div>
 
-      {/* Free-tier server wake-up pill (only visible while backend cold-starts) */}
-      {serverStatus === 'waking' && !sync.clockStats.connected && (
-        <div className="relative z-30 mt-1 mx-auto max-w-[calc(100%-2rem)] px-3.5 py-1.5 rounded-full frosted-anchor text-[11.5px] sm:text-xs font-medium text-amber-200/90 flex items-center gap-2 shrink-0">
-          <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse shrink-0" />
-          <span className="truncate">Waking audio server (20 to 30s on first visit)…</span>
-        </div>
-      )}
+          {/* Top Navigation & Desktop Frosted Command Search */}
+          <TopBar
+            roomId={roomId}
+            isHost={sync.isHost}
+            canControl={sync.canControl}
+            allowGuestControl={sync.allowGuestControl}
+            isSongAddingLocked={isGtsActive}
+            queueCount={sync.queue.length}
+            suggestionCount={activeSuggestionCount}
+            isSidebarOpen={isSidebarOpen}
+            isBuffering={sync.isBuffering}
+            clockStats={sync.clockStats}
+            driftMs={sync.driftMs}
+            identity={identity}
+            searchInputRef={desktopSearchInputRef}
+            onGoHome={handleOpenLeaveModal}
+            onMinimize={handleMinimize}
+            onCopyInvite={handleCopyInvite}
+            onToggleGuestControl={sync.toggleGuestControl}
+            onForceResync={sync.forceResync}
+            onToggleSidebar={() => setIsSidebarOpen((v) => !v)}
+            onOpenProfileModal={() => setShowProfileModal(true)}
+            onLeaveOrDelete={handleOpenLeaveModal}
+            onAddToQueue={guardedAddToQueue}
+            onAddBulkToQueue={guardedAddBulkToQueue}
+            onSuggestTrack={guardedSuggestTrack}
+            onSuggestPlaylist={guardedSuggestPlaylist}
+            onAfterSearchAction={() => {
+              setSidebarTab('queue');
+              setQueueView('upnext');
+            }}
+            onAfterSuggestAction={() => {
+              setIsSidebarOpen(true);
+              setSidebarTab('queue');
+              setQueueView('requests');
+            }}
+            onToast={showToast}
+          />
 
-      {/* Middle Workspace: Centered Stage (Vinyl Deck or Live Game Board) + Playback Dock + Floating Airy Glass Sidebar */}
-      <div className="flex-1 min-h-0 w-full flex md:px-6 md:pb-4 md:pt-1 md:gap-5 overflow-hidden">
-        <main className="relative z-20 flex-1 min-w-0 h-full flex flex-col">
-          {showGameBoard && game.gameState?.type === 'globle' ? (
-            <GlobleBoard
-              game={game.gameState}
-              canControl={sync.canControl}
-              duplicateNotice={game.duplicateNotice}
-              onSubmitGuess={game.submitGlobleGuess}
-              onRevealAnswer={game.revealGloble}
-              onNextCountry={game.nextGlobleCountry}
-              onBackToDeck={() => setIsPeekingDeck(true)}
-              onEndGame={game.endGame}
-            />
-          ) : showGameBoard && game.gameState?.type === 'guess_the_song' ? (
-            <GuessTheSongBoard
-              game={game.gameState}
-              identity={identity}
-              users={sync.users}
-              canControl={sync.canControl}
-              audioPlaying={game.gtsAudioPlaying}
-              autoplayBlocked={game.gtsAudioAutoplayBlocked}
-              lastGuessFeedback={game.lastGtsGuessFeedback}
-              lastChoiceFeedback={game.lastGtsChoiceFeedback}
-              onUnlockAudio={game.unlockGameAudio}
-              onSubmitGuess={game.submitGtsGuess}
-              onSubmitChoice={game.submitGtsChoice}
-              onSkipRound={game.skipGtsRound}
-              onPlayAgain={(opts) => game.startGuessTheSong(opts)}
-              onBackToDeck={() => setIsPeekingDeck(true)}
-              onEndGame={game.endGame}
-            />
-          ) : (
-            <div className="relative flex-1 min-h-0 w-full flex flex-col">
-              {game.gameState && isPeekingDeck && (
-                <div className="absolute top-1 left-3 sm:left-6 z-30">
-                  <button
-                    type="button"
-                    onClick={() => setIsPeekingDeck(false)}
-                    className="glass-pill h-8 px-3 rounded-full text-xs font-medium text-[#F5F7FA] flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Gamepad2 className="w-3.5 h-3.5 text-emerald-300" />
-                    <span>
-                      Return to {game.gameState.type === 'globle' ? 'Globle' : 'Guess the Song'}
-                    </span>
-                    <ChevronRight className="w-3.5 h-3.5 text-[#F5F7FA]/65" />
-                  </button>
-                </div>
-              )}
-
-              <PlayerStage
-                currentTrack={sync.currentTrack}
-                videoId={sync.videoId}
-                thumbnailUrl={thumbnailUrl}
-                onThumbnailError={() => setFailedThumbVideoId(sync.videoId)}
-                queue={sync.queue}
-                history={sync.history}
-                suggestions={sync.suggestions}
-                voteThreshold={sync.voteThreshold}
-                identity={identity}
-                isPlaying={sync.isPlaying}
-                isBuffering={sync.isBuffering}
-                autoplayBlocked={sync.autoplayBlocked}
-                roomStatus={sync.roomStatus}
-                canControl={sync.canControl}
-                allowGuestControl={sync.allowGuestControl}
-                showLyrics={showLyrics}
-                progress={sync.progress}
-                duration={sync.duration}
-                users={sync.users}
-                reactions={reactions}
-                reactionOpen={reactionOpen}
-                setReactionOpen={setReactionOpen}
-                sendReaction={sendReaction}
-                popoverRef={popoverRef}
-                onTogglePlay={sync.togglePlay}
-                onPlayTrack={sync.playTrack}
-                onPlayNext={sync.playNext}
-                onPlayPrevious={sync.playPrevious}
-                onSuggestTrack={sync.suggestTrack}
-                onUnlockAudio={sync.unlockAudio}
-                onOpenSearch={focusSearch}
-                onToggleLyrics={() => setShowLyrics((v) => !v)}
-                onOpenPeople={handleOpenPeople}
-                onCopyInvite={handleCopyInvite}
-                onSeek={sync.seekTo}
-                onVoteSuggestion={sync.voteSuggestion}
-                onApproveSuggestion={sync.approveSuggestion}
-                onRejectSuggestion={sync.rejectSuggestion}
-                onParallaxMove={handleParallaxMove}
-                onToast={showToast}
-              />
+          {/* Free-tier server wake-up pill (only visible while backend cold-starts) */}
+          {serverStatus === 'waking' && !sync.clockStats.connected && (
+            <div className="relative z-30 mt-1 mx-auto max-w-[calc(100%-2rem)] px-3.5 py-1.5 rounded-full frosted-anchor text-[11.5px] sm:text-xs font-medium text-amber-200/90 flex items-center gap-2 shrink-0">
+              <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse shrink-0" />
+              <span className="truncate">Waking audio server (20 to 30s on first visit)…</span>
             </div>
           )}
 
-          {/* Floating Dark Satin Frosted Playback Dock (Masks smoothly into Mystery Track Equalizer during Guess the Song) */}
-          <PlaybackBar
-            currentTrack={sync.currentTrack}
-            videoId={sync.videoId}
-            thumbnailUrl={thumbnailUrl}
-            isPlaying={sync.isPlaying}
-            isBuffering={sync.isBuffering}
-            canControl={sync.canControl}
-            progress={sync.progress}
-            duration={sync.duration}
-            bufferedEnd={sync.bufferedEnd}
-            volume={sync.volume}
-            isMuted={sync.isMuted}
-            loopMode={sync.loopMode}
-            isShuffle={sync.isShuffle}
-            showLyrics={showLyrics}
-            queueCount={sync.queue.length}
-            suggestionCount={activeSuggestionCount}
-            unreadChatCount={unreadChatCount}
-            hasActiveGame={Boolean(game.gameState)}
-            isMysteryAudioActive={isGtsActive}
-            mysteryAudioPlaying={game.gtsAudioPlaying}
-            mysteryTitle={mysteryTitle}
-            mysteryRoundLabel={mysteryRoundLabel}
-            clockStats={sync.clockStats}
-            canGoPrevious={sync.history.length > 0}
-            canGoNext={Boolean(sync.currentTrack || sync.queue.length > 0)}
-            isUserSeekingRef={sync.isUserSeekingRef}
-            onProgressPreview={sync.setProgress}
-            onSeekCommit={sync.seekTo}
-            onTogglePlay={sync.togglePlay}
-            onPlayPrevious={sync.playPrevious}
-            onPlayNext={sync.playNext}
-            onCycleLoop={sync.cycleLoopMode}
-            onToggleShuffle={sync.toggleShuffle}
-            onToggleLyrics={() => setShowLyrics((v) => !v)}
-            onOpenChat={openChat}
-            onVolumeChange={sync.setVolume}
-            onToggleMute={sync.toggleMute}
-            onForceResync={sync.forceResync}
-            onMobileOpenSheet={handleMobileOpenSheet}
-          />
-        </main>
+          {/* Middle Workspace: Centered Stage (Vinyl Deck or Live Game Board) + Playback Dock + Floating Airy Glass Sidebar */}
+          <div className="flex-1 min-h-0 w-full flex md:px-6 md:pb-4 md:pt-1 md:gap-5 overflow-hidden">
+            <main className="relative z-20 flex-1 min-w-0 h-full flex flex-col">
+              {showGameBoard && game.gameState?.type === 'globle' ? (
+                <GlobleBoard
+                  game={game.gameState}
+                  canControl={sync.canControl}
+                  duplicateNotice={game.duplicateNotice}
+                  onSubmitGuess={game.submitGlobleGuess}
+                  onRevealAnswer={game.revealGloble}
+                  onNextCountry={game.nextGlobleCountry}
+                  onBackToDeck={() => setIsPeekingDeck(true)}
+                  onEndGame={game.endGame}
+                />
+              ) : showGameBoard && game.gameState?.type === 'guess_the_song' ? (
+                <GuessTheSongBoard
+                  game={game.gameState}
+                  identity={identity}
+                  users={sync.users}
+                  canControl={sync.canControl}
+                  audioPlaying={game.gtsAudioPlaying}
+                  autoplayBlocked={game.gtsAudioAutoplayBlocked}
+                  lastGuessFeedback={game.lastGtsGuessFeedback}
+                  lastChoiceFeedback={game.lastGtsChoiceFeedback}
+                  onUnlockAudio={game.unlockGameAudio}
+                  onSubmitGuess={game.submitGtsGuess}
+                  onSubmitChoice={game.submitGtsChoice}
+                  onSkipRound={game.skipGtsRound}
+                  onPlayAgain={(opts) => game.startGuessTheSong(opts)}
+                  onBackToDeck={() => setIsPeekingDeck(true)}
+                  onEndGame={game.endGame}
+                />
+              ) : (
+                <div className="relative flex-1 min-h-0 w-full flex flex-col">
+                  {game.gameState && isPeekingDeck && (
+                    <div className="absolute top-1 left-3 sm:left-6 z-30">
+                      <button
+                        type="button"
+                        onClick={() => setIsPeekingDeck(false)}
+                        className="glass-pill h-8 px-3 rounded-full text-xs font-medium text-[#F5F7FA] flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Gamepad2 className="w-3.5 h-3.5 text-emerald-300" />
+                        <span>
+                          Return to {game.gameState.type === 'globle' ? 'Globle' : 'Guess the Song'}
+                        </span>
+                        <ChevronRight className="w-3.5 h-3.5 text-[#F5F7FA]/65" />
+                      </button>
+                    </div>
+                  )}
 
-        <Sidebar
-          isOpen={isSidebarOpen}
-          activeTab={sidebarTab}
-          onTabChange={setSidebarTab}
-          queueView={queueView}
-          onQueueViewChange={setQueueView}
-          onClose={() => setIsSidebarOpen(false)}
-          mobileSearchInputRef={mobileSearchInputRef}
-          chatInputRef={chatInputRef}
+                  <PlayerStage
+                    currentTrack={sync.currentTrack}
+                    videoId={sync.videoId}
+                    thumbnailUrl={thumbnailUrl}
+                    onThumbnailError={() => setFailedThumbVideoId(sync.videoId)}
+                    queue={sync.queue}
+                    history={sync.history}
+                    suggestions={sync.suggestions}
+                    voteThreshold={sync.voteThreshold}
+                    identity={identity}
+                    isPlaying={sync.isPlaying}
+                    isBuffering={sync.isBuffering}
+                    autoplayBlocked={sync.autoplayBlocked}
+                    roomStatus={sync.roomStatus}
+                    canControl={sync.canControl}
+                    allowGuestControl={sync.allowGuestControl}
+                    isSongAddingLocked={isGtsActive}
+                    showLyrics={showLyrics}
+                    progress={sync.progress}
+                    duration={sync.duration}
+                    users={sync.users}
+                    reactions={reactions}
+                    reactionOpen={reactionOpen}
+                    setReactionOpen={setReactionOpen}
+                    sendReaction={sendReaction}
+                    popoverRef={popoverRef}
+                    onTogglePlay={sync.togglePlay}
+                    onPlayTrack={sync.playTrack}
+                    onPlayNext={sync.playNext}
+                    onPlayPrevious={sync.playPrevious}
+                    onSuggestTrack={guardedSuggestTrack}
+                    onUnlockAudio={sync.unlockAudio}
+                    onOpenSearch={focusSearch}
+                    onToggleLyrics={() => setShowLyrics((v) => !v)}
+                    onOpenPeople={handleOpenPeople}
+                    onCopyInvite={handleCopyInvite}
+                    onSeek={sync.seekTo}
+                    onVoteSuggestion={guardedVoteSuggestion}
+                    onApproveSuggestion={guardedApproveSuggestion}
+                    onRejectSuggestion={sync.rejectSuggestion}
+                    onParallaxMove={handleParallaxMove}
+                    onToast={showToast}
+                  />
+                </div>
+              )}
+
+              {/* Floating Dark Satin Frosted Playback Dock (Masks smoothly into Mystery Track Equalizer during Guess the Song) */}
+              <PlaybackBar
+                currentTrack={sync.currentTrack}
+                videoId={sync.videoId}
+                thumbnailUrl={thumbnailUrl}
+                isPlaying={sync.isPlaying}
+                isBuffering={sync.isBuffering}
+                canControl={sync.canControl}
+                progress={sync.progress}
+                duration={sync.duration}
+                bufferedEnd={sync.bufferedEnd}
+                volume={sync.volume}
+                isMuted={sync.isMuted}
+                loopMode={sync.loopMode}
+                isShuffle={sync.isShuffle}
+                showLyrics={showLyrics}
+                queueCount={sync.queue.length}
+                suggestionCount={activeSuggestionCount}
+                unreadChatCount={unreadChatCount}
+                hasActiveGame={Boolean(game.gameState)}
+                isMysteryAudioActive={isGtsActive}
+                mysteryAudioPlaying={game.gtsAudioPlaying}
+                mysteryTitle={mysteryTitle}
+                mysteryRoundLabel={mysteryRoundLabel}
+                clockStats={sync.clockStats}
+                canGoPrevious={sync.history.length > 0}
+                canGoNext={Boolean(sync.currentTrack || sync.queue.length > 0)}
+                isUserSeekingRef={sync.isUserSeekingRef}
+                onProgressPreview={sync.setProgress}
+                onSeekCommit={sync.seekTo}
+                onTogglePlay={sync.togglePlay}
+                onPlayPrevious={sync.playPrevious}
+                onPlayNext={sync.playNext}
+                onCycleLoop={sync.cycleLoopMode}
+                onToggleShuffle={sync.toggleShuffle}
+                onToggleLyrics={() => setShowLyrics((v) => !v)}
+                onOpenChat={openChat}
+                onVolumeChange={sync.setVolume}
+                onToggleMute={sync.toggleMute}
+                onForceResync={sync.forceResync}
+                onMobileOpenSheet={handleMobileOpenSheet}
+              />
+            </main>
+
+            <Sidebar
+              isOpen={isSidebarOpen}
+              activeTab={sidebarTab}
+              onTabChange={setSidebarTab}
+              queueView={queueView}
+              onQueueViewChange={setQueueView}
+              onClose={() => setIsSidebarOpen(false)}
+              mobileSearchInputRef={mobileSearchInputRef}
+              chatInputRef={chatInputRef}
+              isHost={sync.isHost}
+              canControl={sync.canControl}
+              allowGuestControl={sync.allowGuestControl}
+              identity={identity}
+              currentTrack={sync.currentTrack}
+              isPlaying={sync.isPlaying}
+              progress={sync.progress}
+              duration={sync.duration}
+              showStageLyrics={showLyrics}
+              queue={sync.queue}
+              history={sync.history}
+              suggestions={sync.suggestions}
+              messages={sync.messages}
+              unreadChatCount={unreadChatCount}
+              voteThreshold={sync.voteThreshold}
+              users={sync.users}
+              gameState={game.gameState}
+              gameLeaderboard={game.leaderboard}
+              leaderboardLeaderId={leaderboardLeaderId}
+              isGtsMasked={isGtsActive}
+              isPeekingDeck={isPeekingDeck}
+              onReturnToGame={() => setIsPeekingDeck(false)}
+              onStartGloble={() => {
+                game.startGloble();
+                setSidebarTab('games');
+              }}
+              onStartGuessTheSong={(opts) => {
+                game.startGuessTheSong(opts);
+                setSidebarTab('games');
+              }}
+              onEndGame={game.endGame}
+              onTogglePlay={sync.togglePlay}
+              onPlayTrack={sync.playTrack}
+              onAddToQueue={guardedAddToQueue}
+              onAddBulkToQueue={guardedAddBulkToQueue}
+              onSuggestTrack={guardedSuggestTrack}
+              onSuggestPlaylist={guardedSuggestPlaylist}
+              onVoteSuggestion={guardedVoteSuggestion}
+              onApproveSuggestion={guardedApproveSuggestion}
+              onRejectSuggestion={sync.rejectSuggestion}
+              onSendChatMessage={sync.sendChatMessage}
+              onReactChatMessage={sync.reactToChatMessage}
+              onReorderQueue={sync.reorderQueue}
+              onRemoveFromQueue={sync.removeFromQueue}
+              onClearQueue={sync.clearQueue}
+              onKickUser={sync.kickUser}
+              onBanUser={sync.banUser}
+              onTransferHost={sync.transferHost}
+              onCopyInvite={handleCopyInvite}
+              onSeek={sync.seekTo}
+              onToggleStageLyrics={() => setShowLyrics((v) => !v)}
+              onFocusSearch={focusSearch}
+              onToast={showToast}
+            />
+          </div>
+
+          {/* First-time Guest Nickname Modal */}
+          {needsNickname && (
+            <GuestNameModal
+              title="Pick a nickname to join"
+              subtitle={`Joining room ${roomId.toUpperCase()}. Saved on this device for future sessions.`}
+              submitLabel="Join Room"
+              onSubmit={(nickname, color) => {
+                setGuestNickname(nickname, color);
+              }}
+            />
+          )}
+
+          {/* Optional Profile & Nickname Editor Modal */}
+          {showProfileModal && identity && (
+            <GuestNameModal
+              initialName={identity.username}
+              initialColor={identity.avatarColor}
+              title="Update your nickname"
+              subtitle="Updates live for everyone in the room."
+              submitLabel="Save"
+              allowClose
+              onClose={() => setShowProfileModal(false)}
+              onSubmit={(nickname, color) => {
+                setGuestNickname(nickname, color);
+                sync.updateRoomProfile(nickname, color);
+                setShowProfileModal(false);
+                showToast('Profile updated', 'success', 2000);
+              }}
+            />
+          )}
+        </div>
+      )}
+
+      {/* Confirmation Popup when attempting to leave or end the room */}
+      {showLeaveModal && (
+        <LeaveRoomModal
+          roomId={roomId}
           isHost={sync.isHost}
-          canControl={sync.canControl}
-          allowGuestControl={sync.allowGuestControl}
-          identity={identity}
-          currentTrack={sync.currentTrack}
-          isPlaying={sync.isPlaying}
-          progress={sync.progress}
-          duration={sync.duration}
-          showStageLyrics={showLyrics}
-          queue={sync.queue}
-          history={sync.history}
-          suggestions={sync.suggestions}
-          messages={sync.messages}
-          unreadChatCount={unreadChatCount}
-          voteThreshold={sync.voteThreshold}
-          users={sync.users}
-          gameState={game.gameState}
-          gameLeaderboard={game.leaderboard}
-          leaderboardLeaderId={leaderboardLeaderId}
-          isGtsMasked={isGtsActive}
-          isPeekingDeck={isPeekingDeck}
-          onReturnToGame={() => setIsPeekingDeck(false)}
-          onStartGloble={() => {
-            game.startGloble();
-            setSidebarTab('games');
-          }}
-          onStartGuessTheSong={(opts) => {
-            game.startGuessTheSong(opts);
-            setSidebarTab('games');
-          }}
-          onEndGame={game.endGame}
-          onTogglePlay={sync.togglePlay}
-          onPlayTrack={sync.playTrack}
-          onAddToQueue={sync.addToQueue}
-          onAddBulkToQueue={sync.addBulkToQueue}
-          onSuggestTrack={sync.suggestTrack}
-          onSuggestPlaylist={sync.suggestPlaylist}
-          onVoteSuggestion={sync.voteSuggestion}
-          onApproveSuggestion={sync.approveSuggestion}
-          onRejectSuggestion={sync.rejectSuggestion}
-          onSendChatMessage={sync.sendChatMessage}
-          onReactChatMessage={sync.reactToChatMessage}
-          onReorderQueue={sync.reorderQueue}
-          onRemoveFromQueue={sync.removeFromQueue}
-          onClearQueue={sync.clearQueue}
-          onKickUser={sync.kickUser}
-          onBanUser={sync.banUser}
-          onTransferHost={sync.transferHost}
-          onCopyInvite={handleCopyInvite}
-          onSeek={sync.seekTo}
-          onToggleStageLyrics={() => setShowLyrics((v) => !v)}
-          onFocusSearch={focusSearch}
-          onToast={showToast}
-        />
-      </div>
-
-      {/* First-time Guest Nickname Modal */}
-      {needsNickname && (
-        <GuestNameModal
-          title="Pick a nickname to join"
-          subtitle={`Joining room ${roomId.toUpperCase()}. Saved on this device for future sessions.`}
-          submitLabel="Join Room"
-          onSubmit={(nickname, color) => {
-            setGuestNickname(nickname, color);
-          }}
+          hasOtherListeners={sync.users.length > 1}
+          isMinimized={isMinimized}
+          onStay={() => setShowLeaveModal(false)}
+          onMinimize={handleMinimize}
+          onExpand={
+            onExpand
+              ? () => {
+                  setShowLeaveModal(false);
+                  onExpand();
+                }
+              : undefined
+          }
+          onLeave={handleConfirmLeave}
+          onEndRoom={handleConfirmEndRoom}
         />
       )}
-
-      {/* Optional Profile & Nickname Editor Modal */}
-      {showProfileModal && identity && (
-        <GuestNameModal
-          initialName={identity.username}
-          initialColor={identity.avatarColor}
-          title="Update your nickname"
-          subtitle="Updates live for everyone in the room."
-          submitLabel="Save"
-          allowClose
-          onClose={() => setShowProfileModal(false)}
-          onSubmit={(nickname, color) => {
-            setGuestNickname(nickname, color);
-            sync.updateRoomProfile(nickname, color);
-            setShowProfileModal(false);
-            showToast('Profile updated', 'success', 2000);
-          }}
-        />
-      )}
-    </div>
+    </>
   );
 };
 

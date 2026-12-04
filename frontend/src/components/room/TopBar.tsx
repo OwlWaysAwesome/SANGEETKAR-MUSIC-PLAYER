@@ -4,6 +4,7 @@ import {
   ChevronLeft,
   Link2,
   LogOut,
+  Minimize2,
   MoreHorizontal,
   PanelRight,
   RefreshCw,
@@ -24,6 +25,7 @@ interface TopBarProps {
   isHost: boolean;
   canControl: boolean;
   allowGuestControl: boolean;
+  isSongAddingLocked?: boolean;
   queueCount: number;
   suggestionCount: number;
   isSidebarOpen: boolean;
@@ -33,6 +35,7 @@ interface TopBarProps {
   identity: ActiveIdentity | null;
   searchInputRef: React.RefObject<HTMLInputElement | null>;
   onGoHome: () => void;
+  onMinimize: () => void;
   onCopyInvite: () => void;
   onToggleGuestControl: () => void;
   onForceResync: () => void;
@@ -53,6 +56,7 @@ const TopBar: React.FC<TopBarProps> = ({
   isHost,
   canControl,
   allowGuestControl,
+  isSongAddingLocked = false,
   queueCount,
   suggestionCount,
   isSidebarOpen,
@@ -62,6 +66,7 @@ const TopBar: React.FC<TopBarProps> = ({
   identity,
   searchInputRef,
   onGoHome,
+  onMinimize,
   onCopyInvite,
   onToggleGuestControl,
   onForceResync,
@@ -135,8 +140,8 @@ const TopBar: React.FC<TopBarProps> = ({
           type="button"
           onClick={onGoHome}
           className="glass-pill w-9 h-9 rounded-full flex items-center justify-center text-[#F5F7FA] cursor-pointer"
-          aria-label="Back to Lobby"
-          title="Back to Lobby"
+          aria-label="Leave or minimize room"
+          title="Leave or minimize room"
         >
           <ChevronLeft className="w-5 h-5" />
         </button>
@@ -176,6 +181,18 @@ const TopBar: React.FC<TopBarProps> = ({
 
           {mobileMenuOpen && (
             <div className="popover-enter absolute right-0 top-full mt-2 w-56 rounded-2xl glass-popover p-1.5 z-50 flex flex-col gap-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onMinimize();
+                }}
+                className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-[#F5F7FA] hover:bg-white/[0.07] text-left cursor-pointer"
+              >
+                <Minimize2 className="w-4 h-4 text-[#F5F7FA]/65" />
+                <span>Minimize player</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => {
@@ -231,7 +248,7 @@ const TopBar: React.FC<TopBarProps> = ({
                 className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-rose-300 hover:bg-rose-500/15 text-left cursor-pointer"
               >
                 {isHost ? <Trash2 className="w-4 h-4" /> : <LogOut className="w-4 h-4" />}
-                <span>{isHost ? 'End room for everyone' : 'Leave room'}</span>
+                <span>{isHost ? 'Leave / End room' : 'Leave room'}</span>
               </button>
             </div>
           )}
@@ -248,7 +265,7 @@ const TopBar: React.FC<TopBarProps> = ({
             type="button"
             onClick={onGoHome}
             className="group flex items-center gap-2.5 shrink-0 cursor-pointer"
-            title="Back to Lobby"
+            title="Leave or minimize room"
           >
             <BrandMark className="w-6 h-6 text-[#F5F7FA] transition-transform duration-200 group-hover:scale-105" />
             <span className="text-[15px] font-semibold tracking-[-0.02em] text-[#F5F7FA] group-hover:text-white transition-colors">
@@ -290,6 +307,7 @@ const TopBar: React.FC<TopBarProps> = ({
             isHost={isHost}
             canControl={canControl}
             mode={canControl ? 'control' : 'suggest'}
+            disabled={isSongAddingLocked}
             onAddToQueue={onAddToQueue}
             onAddBulkToQueue={onAddBulkToQueue}
             onSuggestTrack={onSuggestTrack}
@@ -300,7 +318,7 @@ const TopBar: React.FC<TopBarProps> = ({
           />
         </div>
 
-        {/* Right: Telemetry, Host Toggle, Identity, Panel Toggle, Leave */}
+        {/* Right: Telemetry, Host Toggle, Identity, Panel Toggle, Minimize, Leave */}
         <div className="flex items-center justify-end gap-2">
           <button
             type="button"
@@ -398,10 +416,20 @@ const TopBar: React.FC<TopBarProps> = ({
 
           <button
             type="button"
+            onClick={onMinimize}
+            className="glass-pill w-9 h-9 rounded-full flex items-center justify-center text-[#F5F7FA]/65 hover:text-[#F5F7FA] cursor-pointer"
+            title="Minimize player (stay in room)"
+            aria-label="Minimize player"
+          >
+            <Minimize2 className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
             onClick={onLeaveOrDelete}
             className="glass-pill w-9 h-9 rounded-full flex items-center justify-center text-[#F5F7FA]/60 hover:text-rose-300 cursor-pointer"
-            title={isHost ? 'End Room' : 'Leave Room'}
-            aria-label={isHost ? 'End Room' : 'Leave Room'}
+            title={isHost ? 'Leave or End Room' : 'Leave Room'}
+            aria-label={isHost ? 'Leave or End Room' : 'Leave Room'}
           >
             {isHost ? <Trash2 className="w-4 h-4" /> : <LogOut className="w-4 h-4" />}
           </button>
@@ -411,4 +439,4 @@ const TopBar: React.FC<TopBarProps> = ({
   );
 };
 
-export default TopBar;
+export default React.memo(TopBar);

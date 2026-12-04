@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowRight, Disc3, Link2, Loader2, Play, Plus, Search, Send, X } from 'lucide-react';
+import { ArrowRight, Disc3, Link2, Loader2, Lock, Play, Plus, Search, Send, X } from 'lucide-react';
 import { BACKEND_URL } from '../../config';
 import type { Track } from '../../types/room';
 
@@ -10,6 +10,8 @@ interface SearchBarProps {
   mode?: 'control' | 'suggest';
   placeholder?: string;
   compact?: boolean;
+  disabled?: boolean;
+  disabledReason?: string;
   onAddToQueue: (track: Track, playNext?: boolean) => void;
   onAddBulkToQueue: (tracks: Track[]) => void;
   onSuggestTrack?: (track: Track) => void;
@@ -49,6 +51,8 @@ const SearchBar: React.FC<SearchBarProps> = ({
   mode,
   placeholder,
   compact = false,
+  disabled = false,
+  disabledReason = 'Adding songs is disabled during Guess the Song',
   onAddToQueue,
   onAddBulkToQueue,
   onSuggestTrack,
@@ -60,11 +64,12 @@ const SearchBar: React.FC<SearchBarProps> = ({
   const effectiveMode: 'control' | 'suggest' = mode ?? (canControl ? 'control' : 'suggest');
   const isSuggestMode = effectiveMode === 'suggest';
   const showSuggestAction = false;
-  const resolvedPlaceholder =
-    placeholder ??
-    (isSuggestMode
-      ? 'Suggest a song or paste a playlist link…'
-      : 'Search songs or paste Spotify, YouTube, Apple link…');
+  const resolvedPlaceholder = disabled
+    ? disabledReason
+    : placeholder ??
+      (isSuggestMode
+        ? 'Suggest a song or paste a playlist link…'
+        : 'Search songs or paste Spotify, YouTube, Apple link…');
 
   const [query, setQuery] = useState('');
   const [suggestions, setSuggestions] = useState<string[]>([]);
@@ -81,7 +86,20 @@ const SearchBar: React.FC<SearchBarProps> = ({
 
   const trimmedQuery = query.trim();
   const isUrlInput = isMediaUrl(trimmedQuery);
-  const isBusy = isImporting || isSearching;
+  const isBusy = !disabled && (isImporting || isSearching);
+
+  // Immediately close popover and abort in-flight searches when locked
+  useEffect(() => {
+    if (!disabled) return;
+    suggestAbortRef.current?.abort();
+    searchAbortRef.current?.abort();
+    setIsOpen(false);
+    setSuggestions([]);
+    setResults([]);
+    setIsSearching(false);
+    setError('');
+    setActiveIndex(-1);
+  }, [disabled]);
 
   // Close popover when clicking outside
   useEffect(() => {
@@ -146,11 +164,11 @@ const SearchBar: React.FC<SearchBarProps> = ({
 
   // Real-time debounced autocomplete suggestions (150ms) + instant live track results (420ms)
   useEffect(() => {
-    if (!trimmedQuery || isUrlInput || trimmedQuery.length < 2) {
+    if (disabled || !trimmedQuery || isUrlInput || trimmedQuery.length < 2) {
       suggestAbortRef.current?.abort();
       searchAbortRef.current?.abort();
       setSuggestions([]);
-      if (!trimmedQuery || isUrlInput) {
+      if (disabled || !trimmedQuery || isUrlInput) {
         setResults([]);
         setIsSearching(false);
       }
@@ -195,10 +213,10 @@ const SearchBar: React.FC<SearchBarProps> = ({
       clearTimeout(suggestTimer);
       clearTimeout(searchTimer);
     };
-  }, [trimmedQuery, isUrlInput, runTrackSearch]);
+  }, [disabled, trimmedQuery, isUrlInput, runTrackSearch]);
 
   const handleImportUrl = async (urlToImport: string, forceSuggest = false) => {
-    if (!urlToImport) return;
+    if (disabled || !urlToImport) return;
     setIsImporting(true);
     setError('');
 
@@ -267,7 +285,7 @@ const SearchBar: React.FC<SearchBarProps> = ({
   };
 
   const handleSubmit = () => {
-    if (!trimmedQuery) return;
+    if (disabled || !trimmedQuery) return;
     if (isUrlInput) {
       handleImportUrl(trimmedQuery, false);
     } else {
@@ -277,6 +295,7 @@ const SearchBar: React.FC<SearchBarProps> = ({
   };
 
   const handlePickSuggestion = (text: string) => {
+    if (disabled) return;
     setQuery(text);
     setSuggestions([]);
     setActiveIndex(-1);
@@ -286,6 +305,7 @@ const SearchBar: React.FC<SearchBarProps> = ({
   };
 
   const handleSuggestSingle = (track: Track) => {
+    if (disabled) return;
     onSuggestTrack?.(track);
     onToast(`Suggested "${track.title}" for room vote`, 'success');
     setResults([]);
@@ -298,6 +318,7 @@ const SearchBar: React.FC<SearchBarProps> = ({
   };
 
   const handleSelectTrack = (track: Track, playNext = false) => {
+    if (disabled) return;
     if (isSuggestMode) {
       handleSuggestSingle(track);
       return;
@@ -332,6 +353,7 @@ const SearchBar: React.FC<SearchBarProps> = ({
   const totalItems = visibleSuggestions.length + visibleTracks.length;
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (disabled) return;
     if (e.key === 'ArrowDown' && totalItems > 0) {
       e.preventDefault();
       setIsOpen(true);
@@ -370,6 +392,7 @@ const SearchBar: React.FC<SearchBarProps> = ({
   };
 
   const showDropdown =
+    !disabled &&
     isOpen &&
     (isUrlInput ||
       visibleSuggestions.length > 0 ||
@@ -381,10 +404,13 @@ const SearchBar: React.FC<SearchBarProps> = ({
       <div
         className={`glass-input flex items-center gap-2 rounded-full ${
           compact ? 'pl-3.5 pr-1.5 py-1.5' : 'pl-4 pr-1.5 py-1.5'
-        }`}
+        } ${disabled ? 'opacity-55 cursor-not-allowed' : ''}`}
+        title={disabled ? disabledReason : undefined}
       >
         <span className="shrink-0 flex items-center justify-center transition-colors">
-          {isBusy ? (
+          {disabled ? (
+            <Lock className="w-3.5 h-3.5 text-amber-300/75" />
+          ) : isBusy ? (
             <Loader2 className="w-4 h-4 text-[#F5F7FA] animate-spin" />
           ) : isUrlInput ? (
             <Link2 className="w-4 h-4 text-[#F5F7FA]" />
@@ -397,15 +423,18 @@ const SearchBar: React.FC<SearchBarProps> = ({
           ref={inputRef}
           type="text"
           role="combobox"
+          disabled={disabled}
           aria-expanded={showDropdown}
           aria-autocomplete="list"
-          value={query}
+          value={disabled ? '' : query}
           onFocus={() => {
+            if (disabled) return;
             if (trimmedQuery && (isUrlInput || visibleSuggestions.length > 0 || visibleTracks.length > 0)) {
               setIsOpen(true);
             }
           }}
           onChange={(e) => {
+            if (disabled) return;
             const val = e.target.value;
             setQuery(val);
             setError('');
@@ -418,11 +447,17 @@ const SearchBar: React.FC<SearchBarProps> = ({
           }}
           onKeyDown={handleKeyDown}
           placeholder={resolvedPlaceholder}
-          aria-label={isSuggestMode ? 'Suggest songs or paste playlist link' : 'Search songs or paste music link'}
-          className="flex-1 min-w-0 bg-transparent text-[13px] text-[#F5F7FA] placeholder:text-[#F5F7FA]/42 focus:outline-none py-1"
+          aria-label={
+            disabled
+              ? disabledReason
+              : isSuggestMode
+              ? 'Suggest songs or paste playlist link'
+              : 'Search songs or paste music link'
+          }
+          className="flex-1 min-w-0 bg-transparent text-[13px] text-[#F5F7FA] placeholder:text-[#F5F7FA]/42 focus:outline-none py-1 disabled:cursor-not-allowed"
         />
 
-        {query ? (
+        {!disabled && query ? (
           <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
