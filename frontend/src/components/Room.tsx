@@ -12,6 +12,9 @@ import TopBar from './room/TopBar';
 import PlayerStage from './room/PlayerStage';
 import PlaybackBar from './room/PlaybackBar';
 import Sidebar, { type QueueSubView, type SidebarTab } from './room/Sidebar';
+import MobileBottomNav, { type MobileTab } from './room/MobileBottomNav';
+import MobileSearchView from './room/MobileSearchView';
+import MobilePeopleSheet from './room/MobilePeopleSheet';
 import LeaveRoomModal from './room/LeaveRoomModal';
 import MiniPlayerBar from './room/MiniPlayerBar';
 import GlobleBoard from './games/GlobleBoard';
@@ -108,6 +111,11 @@ const Room: React.FC<RoomProps> = ({
     typeof window !== 'undefined' ? window.innerWidth >= 768 : true
   );
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('queue');
+  const [mobileTab, setMobileTab] = useState<MobileTab>('player');
+  const [mobilePeopleOpen, setMobilePeopleOpen] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
   const [queueView, setQueueView] = useState<QueueSubView>('upnext');
   const [showLyrics, setShowLyrics] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
@@ -128,6 +136,15 @@ const Room: React.FC<RoomProps> = ({
   const activeVeilIdxRef = useRef<0 | 1>(0);
   const currentVeilUrlRef = useRef<string | null>(null);
   const prevGameTypeRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const onChange = (e: MediaQueryListEvent) => setIsMobileViewport(e.matches);
+    setIsMobileViewport(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
   useEffect(() => {
     recordRecentRoom(roomId);
@@ -190,6 +207,8 @@ const Room: React.FC<RoomProps> = ({
       setShowLyrics(false);
       if (typeof window !== 'undefined' && window.innerWidth < 768) {
         setIsSidebarOpen(false);
+        setMobileTab('player');
+        setMobilePeopleOpen(false);
       }
     }
     if (!nextType) {
@@ -198,8 +217,10 @@ const Room: React.FC<RoomProps> = ({
     prevGameTypeRef.current = nextType;
   }, [game.gameState?.type]);
 
-  // Mark room chat messages as read while viewing Chat tab
-  const isViewingChat = !isMinimized && isSidebarOpen && sidebarTab === 'chat';
+  // Mark room chat messages as read while viewing Chat tab (desktop sidebar or mobile Chat tab)
+  const isViewingChat =
+    !isMinimized &&
+    (isMobileViewport ? mobileTab === 'chat' : isSidebarOpen && sidebarTab === 'chat');
   useEffect(() => {
     if (isViewingChat) {
       setReadChatCount(sync.messages.length);
@@ -339,8 +360,8 @@ const Room: React.FC<RoomProps> = ({
     if (typeof window !== 'undefined' && window.innerWidth >= 768) {
       desktopSearchInputRef.current?.focus();
     } else {
-      setIsSidebarOpen(true);
-      setSidebarTab('queue');
+      setMobilePeopleOpen(false);
+      setMobileTab('search');
       setTimeout(() => mobileSearchInputRef.current?.focus(), 100);
     }
   }, [isGtsActive, showToast]);
@@ -412,9 +433,15 @@ const Room: React.FC<RoomProps> = ({
   );
 
   const openChat = useCallback(() => {
-    setSidebarTab('chat');
-    setIsSidebarOpen(true);
-    setTimeout(() => chatInputRef.current?.focus(), 80);
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      setMobilePeopleOpen(false);
+      setMobileTab('chat');
+      setTimeout(() => chatInputRef.current?.focus(), 100);
+    } else {
+      setSidebarTab('chat');
+      setIsSidebarOpen(true);
+      setTimeout(() => chatInputRef.current?.focus(), 80);
+    }
   }, []);
 
   // Auto-focus chat input & type directly whenever the Chat window is open (paused when a game board or modal is active or player is minimized)
@@ -479,30 +506,29 @@ const Room: React.FC<RoomProps> = ({
   }, [exitToLobby, sync]);
 
   const handleOpenPeople = useCallback(() => {
-    setSidebarTab('people');
-    setIsSidebarOpen(true);
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      setMobilePeopleOpen(true);
+    } else {
+      setSidebarTab('people');
+      setIsSidebarOpen(true);
+    }
+  }, []);
+
+  const handleMobileTabChange = useCallback((tab: MobileTab) => {
+    setMobilePeopleOpen(false);
+    setMobileTab(tab);
   }, []);
 
   const handleMobileOpenSheet = (mode: 'search' | 'queue' | 'chat' | 'people' | 'games') => {
     if (mode === 'people') {
-      setSidebarTab('people');
-      setIsSidebarOpen(true);
-    } else if (mode === 'games') {
-      setSidebarTab('games');
-      setIsSidebarOpen(true);
-    } else if (mode === 'chat') {
-      setSidebarTab('chat');
-      setIsSidebarOpen(true);
-      setTimeout(() => chatInputRef.current?.focus(), 120);
+      setMobilePeopleOpen(true);
     } else if (mode === 'search') {
-      setSidebarTab('queue');
-      setIsSidebarOpen(true);
+      setMobileTab('search');
       if (!isGtsActive) {
-        setTimeout(() => mobileSearchInputRef.current?.focus(), 120);
+        setTimeout(() => mobileSearchInputRef.current?.focus(), 100);
       }
     } else {
-      setSidebarTab('queue');
-      setIsSidebarOpen(true);
+      setMobileTab(mode);
     }
   };
 
@@ -612,6 +638,7 @@ const Room: React.FC<RoomProps> = ({
             isSongAddingLocked={isGtsActive}
             queueCount={sync.queue.length}
             suggestionCount={activeSuggestionCount}
+            listenerCount={sync.users.length}
             isSidebarOpen={isSidebarOpen}
             isBuffering={sync.isBuffering}
             clockStats={sync.clockStats}
@@ -624,6 +651,7 @@ const Room: React.FC<RoomProps> = ({
             onToggleGuestControl={sync.toggleGuestControl}
             onForceResync={sync.forceResync}
             onToggleSidebar={() => setIsSidebarOpen((v) => !v)}
+            onOpenPeople={handleOpenPeople}
             onOpenProfileModal={() => setShowProfileModal(true)}
             onLeaveOrDelete={handleOpenLeaveModal}
             onAddToQueue={guardedAddToQueue}
@@ -653,144 +681,252 @@ const Room: React.FC<RoomProps> = ({
           {/* Middle Workspace: Centered Stage (Vinyl Deck or Live Game Board) + Playback Dock + Floating Airy Glass Sidebar */}
           <div className="flex-1 min-h-0 w-full flex md:px-6 md:pb-4 md:pt-1 md:gap-5 overflow-hidden">
             <main className="relative z-20 flex-1 min-w-0 h-full flex flex-col">
-              {showGameBoard && game.gameState?.type === 'globle' ? (
-                <GlobleBoard
-                  game={game.gameState}
-                  canControl={sync.canControl}
-                  duplicateNotice={game.duplicateNotice}
-                  onSubmitGuess={game.submitGlobleGuess}
-                  onRevealAnswer={game.revealGloble}
-                  onNextCountry={game.nextGlobleCountry}
-                  onBackToDeck={() => setIsPeekingDeck(true)}
-                  onEndGame={game.endGame}
-                />
-              ) : showGameBoard && game.gameState?.type === 'guess_the_song' ? (
-                <GuessTheSongBoard
-                  game={game.gameState}
-                  identity={identity}
-                  users={sync.users}
-                  canControl={sync.canControl}
-                  audioPlaying={game.gtsAudioPlaying}
-                  autoplayBlocked={game.gtsAudioAutoplayBlocked}
-                  lastGuessFeedback={game.lastGtsGuessFeedback}
-                  lastChoiceFeedback={game.lastGtsChoiceFeedback}
-                  onUnlockAudio={game.unlockGameAudio}
-                  onSubmitGuess={game.submitGtsGuess}
-                  onSubmitChoice={game.submitGtsChoice}
-                  onSkipRound={game.skipGtsRound}
-                  onPlayAgain={(opts) => game.startGuessTheSong(opts)}
-                  onBackToDeck={() => setIsPeekingDeck(true)}
-                  onEndGame={game.endGame}
-                />
-              ) : (
-                <div className="relative flex-1 min-h-0 w-full flex flex-col">
-                  {game.gameState && isPeekingDeck && (
-                    <div className="absolute top-1 left-3 sm:left-6 z-30">
-                      <button
-                        type="button"
-                        onClick={() => setIsPeekingDeck(false)}
-                        className="glass-pill h-8 px-3 rounded-full text-xs font-medium text-[#F5F7FA] flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Gamepad2 className="w-3.5 h-3.5 text-emerald-300" />
-                        <span>
-                          Return to {game.gameState.type === 'globle' ? 'Globle' : 'Guess the Song'}
-                        </span>
-                        <ChevronRight className="w-3.5 h-3.5 text-[#F5F7FA]/65" />
-                      </button>
-                    </div>
-                  )}
-
-                  <PlayerStage
-                    currentTrack={sync.currentTrack}
-                    videoId={sync.videoId}
-                    thumbnailUrl={thumbnailUrl}
-                    onThumbnailError={() => setFailedThumbVideoId(sync.videoId)}
-                    queue={sync.queue}
-                    history={sync.history}
-                    suggestions={sync.suggestions}
-                    voteThreshold={sync.voteThreshold}
-                    identity={identity}
-                    isPlaying={sync.isPlaying}
-                    isBuffering={sync.isBuffering}
-                    autoplayBlocked={sync.autoplayBlocked}
-                    roomStatus={sync.roomStatus}
+              {/* Desktop always shows Stage + PlaybackBar; Mobile shows them on the 'player' tab */}
+              <div
+                className={`${
+                  mobileTab === 'player' ? 'flex' : 'hidden md:flex'
+                } flex-1 min-h-0 w-full flex-col`}
+              >
+                {showGameBoard && game.gameState?.type === 'globle' ? (
+                  <GlobleBoard
+                    game={game.gameState}
                     canControl={sync.canControl}
-                    allowGuestControl={sync.allowGuestControl}
-                    isSongAddingLocked={isGtsActive}
-                    showLyrics={showLyrics}
-                    progress={sync.progress}
-                    duration={sync.duration}
-                    users={sync.users}
-                    reactions={reactions}
-                    reactionOpen={reactionOpen}
-                    setReactionOpen={setReactionOpen}
-                    sendReaction={sendReaction}
-                    popoverRef={popoverRef}
-                    onTogglePlay={sync.togglePlay}
-                    onPlayTrack={sync.playTrack}
-                    onPlayNext={sync.playNext}
-                    onPlayPrevious={sync.playPrevious}
-                    onSuggestTrack={guardedSuggestTrack}
-                    onUnlockAudio={sync.unlockAudio}
-                    onOpenSearch={focusSearch}
-                    onToggleLyrics={() => setShowLyrics((v) => !v)}
-                    onOpenPeople={handleOpenPeople}
-                    onCopyInvite={handleCopyInvite}
-                    onSeek={sync.seekTo}
-                    onVoteSuggestion={guardedVoteSuggestion}
-                    onApproveSuggestion={guardedApproveSuggestion}
-                    onRejectSuggestion={sync.rejectSuggestion}
-                    onParallaxMove={handleParallaxMove}
-                    onToast={showToast}
+                    duplicateNotice={game.duplicateNotice}
+                    onSubmitGuess={game.submitGlobleGuess}
+                    onRevealAnswer={game.revealGloble}
+                    onNextCountry={game.nextGlobleCountry}
+                    onBackToDeck={() => setIsPeekingDeck(true)}
+                    onEndGame={game.endGame}
                   />
-                </div>
+                ) : showGameBoard && game.gameState?.type === 'guess_the_song' ? (
+                  <GuessTheSongBoard
+                    game={game.gameState}
+                    identity={identity}
+                    users={sync.users}
+                    canControl={sync.canControl}
+                    audioPlaying={game.gtsAudioPlaying}
+                    autoplayBlocked={game.gtsAudioAutoplayBlocked}
+                    lastGuessFeedback={game.lastGtsGuessFeedback}
+                    lastChoiceFeedback={game.lastGtsChoiceFeedback}
+                    onUnlockAudio={game.unlockGameAudio}
+                    onSubmitGuess={game.submitGtsGuess}
+                    onSubmitChoice={game.submitGtsChoice}
+                    onSkipRound={game.skipGtsRound}
+                    onPlayAgain={(opts) => game.startGuessTheSong(opts)}
+                    onBackToDeck={() => setIsPeekingDeck(true)}
+                    onEndGame={game.endGame}
+                  />
+                ) : (
+                  <div className="relative flex-1 min-h-0 w-full flex flex-col">
+                    {game.gameState && isPeekingDeck && (
+                      <div className="absolute top-1 left-3 sm:left-6 z-30">
+                        <button
+                          type="button"
+                          onClick={() => setIsPeekingDeck(false)}
+                          className="glass-pill h-8 px-3 rounded-full text-xs font-medium text-[#F5F7FA] flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Gamepad2 className="w-3.5 h-3.5 text-emerald-300" />
+                          <span>
+                            Return to {game.gameState.type === 'globle' ? 'Globle' : 'Guess the Song'}
+                          </span>
+                          <ChevronRight className="w-3.5 h-3.5 text-[#F5F7FA]/65" />
+                        </button>
+                      </div>
+                    )}
+
+                    <PlayerStage
+                      currentTrack={sync.currentTrack}
+                      videoId={sync.videoId}
+                      thumbnailUrl={thumbnailUrl}
+                      onThumbnailError={() => setFailedThumbVideoId(sync.videoId)}
+                      queue={sync.queue}
+                      history={sync.history}
+                      suggestions={sync.suggestions}
+                      voteThreshold={sync.voteThreshold}
+                      identity={identity}
+                      isPlaying={sync.isPlaying}
+                      isBuffering={sync.isBuffering}
+                      autoplayBlocked={sync.autoplayBlocked}
+                      roomStatus={sync.roomStatus}
+                      canControl={sync.canControl}
+                      allowGuestControl={sync.allowGuestControl}
+                      isSongAddingLocked={isGtsActive}
+                      showLyrics={showLyrics}
+                      progress={sync.progress}
+                      duration={sync.duration}
+                      users={sync.users}
+                      reactions={reactions}
+                      reactionOpen={reactionOpen}
+                      setReactionOpen={setReactionOpen}
+                      sendReaction={sendReaction}
+                      popoverRef={popoverRef}
+                      onTogglePlay={sync.togglePlay}
+                      onPlayTrack={sync.playTrack}
+                      onPlayNext={sync.playNext}
+                      onPlayPrevious={sync.playPrevious}
+                      onSuggestTrack={guardedSuggestTrack}
+                      onUnlockAudio={sync.unlockAudio}
+                      onOpenSearch={focusSearch}
+                      onToggleLyrics={() => setShowLyrics((v) => !v)}
+                      onOpenPeople={handleOpenPeople}
+                      onCopyInvite={handleCopyInvite}
+                      onSeek={sync.seekTo}
+                      onVoteSuggestion={guardedVoteSuggestion}
+                      onApproveSuggestion={guardedApproveSuggestion}
+                      onRejectSuggestion={sync.rejectSuggestion}
+                      onParallaxMove={handleParallaxMove}
+                      onToast={showToast}
+                    />
+                  </div>
+                )}
+
+                {/* Floating Dark Satin Frosted Playback Dock (Masks smoothly into Mystery Track Equalizer during Guess the Song) */}
+                <PlaybackBar
+                  currentTrack={sync.currentTrack}
+                  videoId={sync.videoId}
+                  thumbnailUrl={thumbnailUrl}
+                  isPlaying={sync.isPlaying}
+                  isBuffering={sync.isBuffering}
+                  canControl={sync.canControl}
+                  progress={sync.progress}
+                  duration={sync.duration}
+                  bufferedEnd={sync.bufferedEnd}
+                  volume={sync.volume}
+                  isMuted={sync.isMuted}
+                  loopMode={sync.loopMode}
+                  isShuffle={sync.isShuffle}
+                  showLyrics={showLyrics}
+                  queueCount={sync.queue.length}
+                  suggestionCount={activeSuggestionCount}
+                  unreadChatCount={unreadChatCount}
+                  hasActiveGame={Boolean(game.gameState)}
+                  isPeekingDeck={isPeekingDeck}
+                  isMysteryAudioActive={isGtsActive}
+                  mysteryAudioPlaying={game.gtsAudioPlaying}
+                  mysteryTitle={mysteryTitle}
+                  mysteryRoundLabel={mysteryRoundLabel}
+                  clockStats={sync.clockStats}
+                  canGoPrevious={sync.history.length > 0}
+                  canGoNext={Boolean(sync.currentTrack || sync.queue.length > 0)}
+                  isUserSeekingRef={sync.isUserSeekingRef}
+                  onProgressPreview={sync.setProgress}
+                  onSeekCommit={sync.seekTo}
+                  onTogglePlay={sync.togglePlay}
+                  onPlayPrevious={sync.playPrevious}
+                  onPlayNext={sync.playNext}
+                  onCycleLoop={sync.cycleLoopMode}
+                  onToggleShuffle={sync.toggleShuffle}
+                  onToggleLyrics={() => setShowLyrics((v) => !v)}
+                  onOpenChat={openChat}
+                  onVolumeChange={sync.setVolume}
+                  onToggleMute={sync.toggleMute}
+                  onForceResync={sync.forceResync}
+                  onMobileOpenSheet={handleMobileOpenSheet}
+                />
+              </div>
+
+              {/* Mobile-Only Dedicated Search & Link Import Tab */}
+              {mobileTab === 'search' && (
+                <MobileSearchView
+                  inputRef={mobileSearchInputRef}
+                  canControl={sync.canControl}
+                  identity={identity}
+                  disabled={isGtsActive}
+                  onAddToQueue={guardedAddToQueue}
+                  onAddBulkToQueue={guardedAddBulkToQueue}
+                  onSuggestTrack={guardedSuggestTrack}
+                  onSuggestPlaylist={guardedSuggestPlaylist}
+                  onAfterPlaylistImport={() => {
+                    setQueueView('upnext');
+                    setMobileTab('queue');
+                  }}
+                  onAfterSuggest={() => {
+                    setQueueView('requests');
+                    setMobileTab('queue');
+                  }}
+                  onToast={showToast}
+                />
               )}
 
-              {/* Floating Dark Satin Frosted Playback Dock (Masks smoothly into Mystery Track Equalizer during Guess the Song) */}
-              <PlaybackBar
-                currentTrack={sync.currentTrack}
-                videoId={sync.videoId}
-                thumbnailUrl={thumbnailUrl}
-                isPlaying={sync.isPlaying}
-                isBuffering={sync.isBuffering}
-                canControl={sync.canControl}
-                progress={sync.progress}
-                duration={sync.duration}
-                bufferedEnd={sync.bufferedEnd}
-                volume={sync.volume}
-                isMuted={sync.isMuted}
-                loopMode={sync.loopMode}
-                isShuffle={sync.isShuffle}
-                showLyrics={showLyrics}
-                queueCount={sync.queue.length}
-                suggestionCount={activeSuggestionCount}
-                unreadChatCount={unreadChatCount}
-                hasActiveGame={Boolean(game.gameState)}
-                isMysteryAudioActive={isGtsActive}
-                mysteryAudioPlaying={game.gtsAudioPlaying}
-                mysteryTitle={mysteryTitle}
-                mysteryRoundLabel={mysteryRoundLabel}
-                clockStats={sync.clockStats}
-                canGoPrevious={sync.history.length > 0}
-                canGoNext={Boolean(sync.currentTrack || sync.queue.length > 0)}
-                isUserSeekingRef={sync.isUserSeekingRef}
-                onProgressPreview={sync.setProgress}
-                onSeekCommit={sync.seekTo}
-                onTogglePlay={sync.togglePlay}
-                onPlayPrevious={sync.playPrevious}
-                onPlayNext={sync.playNext}
-                onCycleLoop={sync.cycleLoopMode}
-                onToggleShuffle={sync.toggleShuffle}
-                onToggleLyrics={() => setShowLyrics((v) => !v)}
-                onOpenChat={openChat}
-                onVolumeChange={sync.setVolume}
-                onToggleMute={sync.toggleMute}
-                onForceResync={sync.forceResync}
-                onMobileOpenSheet={handleMobileOpenSheet}
-              />
+              {/* Mobile-Only Full-Height Queue / Chat / Games Tab Views */}
+              {(mobileTab === 'queue' || mobileTab === 'chat' || mobileTab === 'games') && (
+                <Sidebar
+                  variant="mobile-tab"
+                  isOpen
+                  activeTab={mobileTab}
+                  onTabChange={(nextTab) => {
+                    if (nextTab === 'queue' || nextTab === 'chat' || nextTab === 'games') {
+                      setMobileTab(nextTab);
+                    }
+                  }}
+                  queueView={queueView}
+                  onQueueViewChange={setQueueView}
+                  onClose={() => setMobileTab('player')}
+                  mobileSearchInputRef={mobileSearchInputRef}
+                  chatInputRef={chatInputRef}
+                  isHost={sync.isHost}
+                  canControl={sync.canControl}
+                  allowGuestControl={sync.allowGuestControl}
+                  identity={identity}
+                  currentTrack={sync.currentTrack}
+                  isPlaying={sync.isPlaying}
+                  progress={sync.progress}
+                  duration={sync.duration}
+                  showStageLyrics={showLyrics}
+                  queue={sync.queue}
+                  history={sync.history}
+                  suggestions={sync.suggestions}
+                  messages={sync.messages}
+                  unreadChatCount={unreadChatCount}
+                  voteThreshold={sync.voteThreshold}
+                  users={sync.users}
+                  gameState={game.gameState}
+                  gameLeaderboard={game.leaderboard}
+                  leaderboardLeaderId={leaderboardLeaderId}
+                  isGtsMasked={isGtsActive}
+                  isPeekingDeck={isPeekingDeck}
+                  onReturnToGame={() => {
+                    setIsPeekingDeck(false);
+                    setMobileTab('player');
+                  }}
+                  onStartGloble={() => {
+                    game.startGloble();
+                    setMobileTab('player');
+                  }}
+                  onStartGuessTheSong={(opts) => {
+                    game.startGuessTheSong(opts);
+                    setMobileTab('player');
+                  }}
+                  onEndGame={game.endGame}
+                  onTogglePlay={sync.togglePlay}
+                  onPlayTrack={sync.playTrack}
+                  onAddToQueue={guardedAddToQueue}
+                  onAddBulkToQueue={guardedAddBulkToQueue}
+                  onSuggestTrack={guardedSuggestTrack}
+                  onSuggestPlaylist={guardedSuggestPlaylist}
+                  onVoteSuggestion={guardedVoteSuggestion}
+                  onApproveSuggestion={guardedApproveSuggestion}
+                  onRejectSuggestion={sync.rejectSuggestion}
+                  onSendChatMessage={sync.sendChatMessage}
+                  onReactChatMessage={sync.reactToChatMessage}
+                  onReorderQueue={sync.reorderQueue}
+                  onRemoveFromQueue={sync.removeFromQueue}
+                  onClearQueue={sync.clearQueue}
+                  onKickUser={sync.kickUser}
+                  onBanUser={sync.banUser}
+                  onTransferHost={sync.transferHost}
+                  onCopyInvite={handleCopyInvite}
+                  onSeek={sync.seekTo}
+                  onToggleStageLyrics={() => setShowLyrics((v) => !v)}
+                  onFocusSearch={focusSearch}
+                  onToast={showToast}
+                />
+              )}
             </main>
 
+            {/* Desktop Floating Right Glass Sidebar (100% untouched on >=768px) */}
             <Sidebar
+              variant="desktop"
               isOpen={isSidebarOpen}
               activeTab={sidebarTab}
               onTabChange={setSidebarTab}
@@ -854,6 +990,47 @@ const Room: React.FC<RoomProps> = ({
               onToast={showToast}
             />
           </div>
+
+          {/* Mobile-Only Labeled 5-Tab Bottom Navigation Bar + Compact Now Playing Mini-Bar */}
+          <MobileBottomNav
+            activeTab={mobileTab}
+            onTabChange={handleMobileTabChange}
+            currentTrack={sync.currentTrack}
+            thumbnailUrl={thumbnailUrl}
+            isPlaying={sync.isPlaying}
+            isMuted={sync.isMuted}
+            canControl={sync.canControl}
+            progress={sync.progress}
+            duration={sync.duration}
+            queueCount={sync.queue.length}
+            suggestionCount={activeSuggestionCount}
+            unreadChatCount={unreadChatCount}
+            gameState={game.gameState}
+            isGtsActive={isGtsActive}
+            gtsAudioPlaying={game.gtsAudioPlaying}
+            mysteryTitle={mysteryTitle}
+            mysteryRoundLabel={mysteryRoundLabel}
+            onTogglePlay={sync.togglePlay}
+            onToggleMute={sync.toggleMute}
+            onReturnToGame={() => setIsPeekingDeck(false)}
+          />
+
+          {/* Mobile-Only Swipe-to-Dismiss People & Invite Sheet */}
+          <MobilePeopleSheet
+            isOpen={mobilePeopleOpen}
+            onClose={() => setMobilePeopleOpen(false)}
+            roomId={roomId}
+            users={sync.users}
+            identity={identity}
+            isHost={sync.isHost}
+            allowGuestControl={sync.allowGuestControl}
+            leaderboardLeaderId={leaderboardLeaderId}
+            onCopyInvite={handleCopyInvite}
+            onTransferHost={sync.transferHost}
+            onKickUser={sync.kickUser}
+            onBanUser={sync.banUser}
+            onToast={showToast}
+          />
 
           {/* First-time Guest Nickname Modal */}
           {needsNickname && (

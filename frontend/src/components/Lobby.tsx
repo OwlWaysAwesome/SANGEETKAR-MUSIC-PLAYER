@@ -134,11 +134,12 @@ const Lobby: React.FC = () => {
             </span>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3">
             {serverStatus === 'waking' && (
-              <span className="hidden sm:inline-flex items-center gap-2 px-3 py-1 rounded-full frosted-airy text-[11.5px] font-medium text-[#F5F7FA]/70">
+              <span className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1 rounded-full frosted-airy text-[11px] sm:text-[11.5px] font-medium text-[#F5F7FA]/75">
                 <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" aria-hidden="true" />
-                <span>Waking audio server…</span>
+                <span className="sm:hidden">Waking…</span>
+                <span className="hidden sm:inline">Waking audio server…</span>
               </span>
             )}
 
@@ -267,7 +268,7 @@ const Lobby: React.FC = () => {
                 onChange={(e) => setRoomInput(e.target.value)}
                 placeholder="Paste room code or invite link"
                 aria-label="Paste room code or invite link"
-                className="flex-1 min-w-0 bg-transparent py-1.5 text-[13px] font-medium text-[#F5F7FA] placeholder:text-[#F5F7FA]/42 focus:outline-none focus-visible:outline-none font-mono-num select-text"
+                className="flex-1 min-w-0 bg-transparent py-1.5 text-[15px] sm:text-[13px] font-medium text-[#F5F7FA] placeholder:text-[#F5F7FA]/42 focus:outline-none focus-visible:outline-none font-mono-num select-text"
               />
               <button
                 id="lobby-join-room-submit"

@@ -123,7 +123,15 @@ export const ReactionButton: React.FC<{
   sendReaction: (emoji: string) => void;
   popoverRef: React.RefObject<HTMLDivElement | null>;
   align?: 'center' | 'right';
-}> = ({ isOpen, setIsOpen, sendReaction, popoverRef, align = 'center' }) => {
+  showLabelOnMobile?: boolean;
+}> = ({
+  isOpen,
+  setIsOpen,
+  sendReaction,
+  popoverRef,
+  align = 'center',
+  showLabelOnMobile = false,
+}) => {
   const [emojis, setEmojis] = useState<string[]>(() => loadCustomReactions());
   const [drawerMode, setDrawerMode] = useState<'none' | 'send' | 'edit'>('none');
   const [activeSlot, setActiveSlot] = useState<number>(0);
@@ -163,22 +171,31 @@ export const ReactionButton: React.FC<{
       <button
         type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className={`glass-pill tactile-icon w-8 h-8 rounded-full flex items-center justify-center cursor-pointer ${
+        className={`glass-pill tactile-icon rounded-full flex items-center justify-center cursor-pointer ${
+          showLabelOnMobile ? 'h-8 px-3 gap-1.5 md:w-8 md:px-0' : 'w-8 h-8'
+        } ${
           isOpen
             ? 'bg-[#F2F5F8] text-[#0C1015] border-[#F2F5F8]'
-            : 'text-[#F5F7FA]/65 hover:text-[#F5F7FA]'
+            : 'text-[#F5F7FA]/80 md:text-[#F5F7FA]/65 hover:text-[#F5F7FA]'
         }`}
         title="Send live song reaction"
         aria-label="Send live song reaction"
         aria-expanded={isOpen}
       >
-        <Sparkles className="w-[15px] h-[15px]" strokeWidth={1.85} />
+        <Sparkles className="w-[15px] h-[15px] shrink-0" strokeWidth={1.85} />
+        {showLabelOnMobile && (
+          <span className="md:hidden text-[11px] font-medium leading-none">React</span>
+        )}
       </button>
 
       {isOpen && (
         <div
           className={`popover-enter absolute bottom-full mb-3 z-50 flex flex-col items-center ${
-            align === 'right' ? 'right-0 items-end' : 'left-1/2 -translate-x-1/2'
+            align === 'right'
+              ? 'right-0 items-end'
+              : showLabelOnMobile
+              ? 'right-0 items-end md:right-auto md:left-1/2 md:-translate-x-1/2 md:items-center'
+              : 'left-1/2 -translate-x-1/2'
           }`}
         >
           {/* Full-Unicode Emoji Picker Drawer */}

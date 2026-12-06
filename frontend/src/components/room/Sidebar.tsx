@@ -13,7 +13,6 @@ import {
   Lock,
   MessageCircle,
   Mic2,
-  Pause,
   Play,
   Plus,
   Reply,
@@ -48,7 +47,6 @@ import type { StartGtsOptions } from '../../hooks/useGameSync';
 import LyricsPanel from '../LyricsPanel';
 import EmojiPicker from '../EmojiPicker';
 import GamesDrawerPanel from '../games/GamesDrawerPanel';
-import SearchBar from './SearchBar';
 import type { ActiveIdentity } from '../../context/AuthContext';
 import type {
   ChatMessage,
@@ -66,6 +64,7 @@ export type QueueSubView = 'upnext' | 'requests' | 'history';
 const CHAT_QUICK_REACTIONS = ['🔥', '❤️', '😂', '😮', '😢', '🙌'];
 
 interface SidebarProps {
+  variant?: 'desktop' | 'mobile-tab';
   isOpen: boolean;
   activeTab: SidebarTab;
   onTabChange: (tab: SidebarTab) => void;
@@ -143,11 +142,13 @@ function formatChatTime(ts: number): string {
 function SortableQueueRow({
   item,
   canControl,
+  tapRowToPlay = false,
   onPlay,
   onRemove,
 }: {
   item: Track;
   canControl: boolean;
+  tapRowToPlay?: boolean;
   onPlay: () => void;
   onRemove: () => void;
 }) {
@@ -193,10 +194,23 @@ function SortableQueueRow({
         )}
       </button>
 
-      <div className="flex-1 min-w-0">
-        <p className="text-[13px] font-medium text-[#F5F7FA] truncate leading-snug">{item.title}</p>
-        <p className="text-[11px] text-[#F5F7FA]/54 truncate mt-0.5">{item.author}</p>
-      </div>
+      {tapRowToPlay && canControl ? (
+        <button
+          type="button"
+          onClick={onPlay}
+          className="flex-1 min-w-0 text-left cursor-pointer active:opacity-75"
+        >
+          <p className="text-[13.5px] font-medium text-[#F5F7FA] truncate leading-snug">
+            {item.title}
+          </p>
+          <p className="text-[11.5px] text-[#F5F7FA]/56 truncate mt-0.5">{item.author}</p>
+        </button>
+      ) : (
+        <div className="flex-1 min-w-0">
+          <p className="text-[13px] font-medium text-[#F5F7FA] truncate leading-snug">{item.title}</p>
+          <p className="text-[11px] text-[#F5F7FA]/54 truncate mt-0.5">{item.author}</p>
+        </div>
+      )}
 
       <div className="flex items-center gap-0.5 shrink-0">
         {item.durationText && (
@@ -209,14 +223,14 @@ function SortableQueueRow({
             <button
               type="button"
               onClick={onRemove}
-              className="tactile-icon p-1.5 rounded-lg text-[#F5F7FA]/45 hover:text-rose-300 hover:bg-rose-400/15 sm:opacity-0 sm:group-hover:opacity-100 transition-all cursor-pointer"
+              className="tactile-icon p-2 md:p-1.5 rounded-lg text-[#F5F7FA]/45 hover:text-rose-300 hover:bg-rose-400/15 sm:opacity-0 sm:group-hover:opacity-100 transition-all cursor-pointer"
               title="Remove from queue"
               aria-label={`Remove ${item.title}`}
             >
               <Trash2 className="w-3.5 h-3.5" />
             </button>
             <div
-              className="p-1.5 text-[#F5F7FA]/35 hover:text-[#F5F7FA] cursor-grab active:cursor-grabbing touch-none"
+              className="p-2 md:p-1.5 text-[#F5F7FA]/35 hover:text-[#F5F7FA] cursor-grab active:cursor-grabbing touch-none"
               title="Drag to reorder"
               {...attributes}
               {...listeners}
@@ -231,13 +245,12 @@ function SortableQueueRow({
 }
 
 const Sidebar: React.FC<SidebarProps> = ({
+  variant = 'desktop',
   isOpen,
   activeTab,
   onTabChange,
   queueView,
   onQueueViewChange,
-  onClose,
-  mobileSearchInputRef,
   chatInputRef,
   isHost,
   allowGuestControl,
@@ -264,7 +277,6 @@ const Sidebar: React.FC<SidebarProps> = ({
   onStartGloble,
   onStartGuessTheSong,
   onEndGame,
-  onTogglePlay,
   onPlayTrack,
   onAddToQueue,
   onAddBulkToQueue,
@@ -382,151 +394,106 @@ const Sidebar: React.FC<SidebarProps> = ({
     }
   };
 
+  const isMobileTab = variant === 'mobile-tab';
+  const mobileHeaderTitle =
+    activeTab === 'queue'
+      ? 'Queue'
+      : activeTab === 'chat'
+      ? 'Room Chat'
+      : activeTab === 'games'
+      ? 'Games'
+      : activeTab === 'people'
+      ? 'People'
+      : activeTab === 'lyrics'
+      ? 'Lyrics'
+      : 'Saved';
+
   return (
     <>
-      {/* Mobile Backdrop Scrim */}
-      <div
-        className="fixed inset-0 z-[60] bg-[#06090D]/60 backdrop-blur-[10px] md:hidden"
-        onClick={onClose}
-        aria-hidden="true"
-      />
+      <aside
+        className={
+          isMobileTab
+            ? 'md:hidden flex-1 min-h-0 w-full flex flex-col overflow-hidden'
+            : 'hidden md:flex md:static md:inset-auto md:z-20 md:w-[376px] xl:w-[396px] shrink-0 md:h-full sidebar-drawer-surface md:rounded-[26px] flex-col overflow-hidden'
+        }
+      >
+        {isMobileTab ? (
+          /* Clean Mobile Tab Header (No cramped 6-tab bar, no duplicate mini-player, no pinned search bar) */
+          <div className="px-4 pt-1 pb-2.5 shrink-0 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h1 className="text-[20px] font-semibold tracking-[-0.025em] text-[#F5F7FA] leading-tight">
+                {mobileHeaderTitle}
+              </h1>
+              {activeTab === 'queue' && (
+                <p className="text-[11.5px] text-[#F5F7FA]/54 mt-0.5">
+                  {canControl
+                    ? 'Tap any song to play it · Drag handles to reorder'
+                    : 'View upcoming tracks or vote on requests'}
+                </p>
+              )}
+              {activeTab === 'games' && (
+                <p className="text-[11.5px] text-[#F5F7FA]/54 mt-0.5">
+                  Play together live while listening
+                </p>
+              )}
+            </div>
 
-      <aside className="sheet-enter md:animate-none fixed inset-x-0 bottom-0 top-[6dvh] md:static md:inset-auto z-[70] md:z-20 w-full md:w-[376px] xl:w-[396px] shrink-0 md:h-full sidebar-drawer-surface rounded-t-[28px] md:rounded-[26px] pb-[env(safe-area-inset-bottom)] md:pb-0 flex flex-col overflow-hidden">
-        {/* Mobile Sheet Drag Indicator + Mini Player */}
-        <div className="md:hidden shrink-0">
-          <div className="flex justify-center pt-2.5 pb-1">
-            <div className="w-10 h-1 rounded-full bg-white/20" />
-          </div>
-
-          <div className="flex items-center justify-between gap-3 px-4 py-2.5 border-b border-white/[0.08]">
-            {isGtsMasked ? (
-              <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                <div className="w-9 h-9 rounded-xl bg-white/[0.06] ring-1 ring-white/[0.1] flex items-center justify-center shrink-0">
-                  <Disc3 className="w-4 h-4 text-[#F5F7FA]/70" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs font-semibold text-[#F5F7FA] truncate">
-                    Mystery Track Playing
-                  </p>
-                  <p className="text-[11px] text-[#F5F7FA]/54 truncate">
-                    Guess the Song in progress
-                  </p>
-                </div>
-              </div>
-            ) : currentTrack ? (
-              <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                <img
-                  src={currentTrack.thumbnail}
-                  alt={currentTrack.title}
-                  className="w-9 h-9 rounded-xl object-cover shrink-0 ring-1 ring-white/[0.1]"
-                />
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs font-semibold text-[#F5F7FA] truncate">{currentTrack.title}</p>
-                  <p className="text-[11px] text-[#F5F7FA]/54 truncate">{currentTrack.author}</p>
-                </div>
-                {canControl && (
-                  <button
-                    type="button"
-                    onClick={onTogglePlay}
-                    className="glass-play-ring w-8 h-8 rounded-full text-[#0C1015] flex items-center justify-center shrink-0"
-                    aria-label={isPlaying ? 'Pause' : 'Play'}
-                  >
-                    {isPlaying ? (
-                      <Pause className="w-3.5 h-3.5 fill-current" />
-                    ) : (
-                      <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
-                    )}
-                  </button>
-                )}
-              </div>
-            ) : (
-              <span className="text-xs font-semibold text-[#F5F7FA]">Room</span>
+            {activeTab === 'queue' && !isGtsMasked && (
+              <button
+                type="button"
+                onClick={onFocusSearch}
+                className="glass-cta h-9 px-3.5 rounded-full text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{canControl ? 'Add Song' : 'Suggest'}</span>
+              </button>
             )}
-
-            <button
-              type="button"
-              onClick={onClose}
-              className="glass-pill w-8 h-8 rounded-full flex items-center justify-center text-[#F5F7FA]/65 hover:text-[#F5F7FA] shrink-0"
-              aria-label="Close panel"
-            >
-              <X className="w-4 h-4" />
-            </button>
           </div>
-
-          {/* Mobile Embedded Search / Suggest Bar */}
-          <div className="px-4 pt-3 pb-1">
-            <SearchBar
-              inputRef={mobileSearchInputRef}
-              isHost={isHost}
-              canControl={canControl}
-              mode={canControl ? 'control' : 'suggest'}
-              compact
-              disabled={isGtsMasked}
-              placeholder={
-                canControl
-                  ? 'Search songs or paste link…'
-                  : 'Suggest a song or playlist link…'
-              }
-              onAddToQueue={onAddToQueue}
-              onAddBulkToQueue={onAddBulkToQueue}
-              onSuggestTrack={onSuggestTrack}
-              onSuggestPlaylist={onSuggestPlaylist}
-              onAfterImport={() => {
-                onTabChange('queue');
-                onQueueViewChange('upnext');
-              }}
-              onAfterSuggest={() => {
-                onTabChange('queue');
-                onQueueViewChange('requests');
-              }}
-              onToast={onToast}
-            />
+        ) : (
+          /* Desktop: Floating Frosted 6-Tab Segmented Bar (100% untouched) */
+          <div className="px-3 pt-3 pb-2.5 shrink-0">
+            <div className="relative grid grid-cols-6 p-1 rounded-[14px] bg-white/[0.045] border border-white/[0.08]">
+              <div
+                className="absolute top-1 bottom-1 left-1 rounded-[10px] bg-white/[0.12] border border-white/[0.16] shadow-[0_6px_18px_rgba(4,7,11,0.28),inset_0_1px_0_rgba(255,255,255,0.14)] transition-transform duration-300"
+                style={{
+                  width: 'calc((100% - 8px) / 6)',
+                  transform: `translateX(calc(${Math.max(0, activeTabIndex)} * 100%))`,
+                  transitionTimingFunction: 'var(--ease-sanctuary)',
+                }}
+                aria-hidden="true"
+              />
+              {TABS.map((tab) => {
+                const Icon = tab.icon;
+                const active = activeTab === tab.id;
+                const showDot =
+                  (tab.id === 'queue' && !allowGuestControl && suggestions.length > 0) ||
+                  (tab.id === 'chat' && unreadChatCount > 0 && !active);
+                const showLiveGameDot = tab.id === 'games' && Boolean(gameState);
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => onTabChange(tab.id)}
+                    className={`relative z-10 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 rounded-[10px] text-[10px] leading-none font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                      active ? 'text-[#F5F7FA] font-semibold' : 'text-[#F5F7FA]/54 hover:text-[#F5F7FA]/85'
+                    }`}
+                  >
+                    <span className="relative">
+                      <Icon className="w-3.5 h-3.5 shrink-0" />
+                      {showDot && (
+                        <span className="absolute -top-0.5 -right-1.5 w-1.5 h-1.5 rounded-full bg-[#F5F7FA]/90" />
+                      )}
+                      {showLiveGameDot && (
+                        <span className="absolute -top-0.5 -right-1.5 w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                      )}
+                    </span>
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
-
-        {/* Floating Frosted 6-Tab Segmented Bar (Icon above label for crisp fit across laptop and mobile widths) */}
-        <div className="px-3 pt-3 pb-2.5 shrink-0">
-          <div className="relative grid grid-cols-6 p-1 rounded-[14px] bg-white/[0.045] border border-white/[0.08]">
-            <div
-              className="absolute top-1 bottom-1 left-1 rounded-[10px] bg-white/[0.12] border border-white/[0.16] shadow-[0_6px_18px_rgba(4,7,11,0.28),inset_0_1px_0_rgba(255,255,255,0.14)] transition-transform duration-300"
-              style={{
-                width: 'calc((100% - 8px) / 6)',
-                transform: `translateX(calc(${Math.max(0, activeTabIndex)} * 100%))`,
-                transitionTimingFunction: 'var(--ease-sanctuary)',
-              }}
-              aria-hidden="true"
-            />
-            {TABS.map((tab) => {
-              const Icon = tab.icon;
-              const active = activeTab === tab.id;
-              const showDot =
-                (tab.id === 'queue' && !allowGuestControl && suggestions.length > 0) ||
-                (tab.id === 'chat' && unreadChatCount > 0 && !active);
-              const showLiveGameDot = tab.id === 'games' && Boolean(gameState);
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => onTabChange(tab.id)}
-                  className={`relative z-10 flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 rounded-[10px] text-[10px] leading-none font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                    active ? 'text-[#F5F7FA] font-semibold' : 'text-[#F5F7FA]/54 hover:text-[#F5F7FA]/85'
-                  }`}
-                >
-                  <span className="relative">
-                    <Icon className="w-3.5 h-3.5 shrink-0" />
-                    {showDot && (
-                      <span className="absolute -top-0.5 -right-1.5 w-1.5 h-1.5 rounded-full bg-[#F5F7FA]/90" />
-                    )}
-                    {showLiveGameDot && (
-                      <span className="absolute -top-0.5 -right-1.5 w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                    )}
-                  </span>
-                  <span>{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+        )}
 
         {/* ======================== LIVE ROOM CHAT TAB ======================== */}
         {activeTab === 'chat' ? (
@@ -866,7 +833,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                     maxLength={400}
                     placeholder={replyingTo ? `Reply to ${replyingTo.username}…` : 'Message the room…'}
                     aria-label="Message the room"
-                    className="flex-1 min-w-0 bg-transparent text-[13px] text-[#F5F7FA] placeholder:text-[#F5F7FA]/42 focus:outline-none py-1"
+                    className="flex-1 min-w-0 bg-transparent text-[15px] md:text-[13px] text-[#F5F7FA] placeholder:text-[#F5F7FA]/42 focus:outline-none py-1"
                   />
                   <button
                     type="submit"
@@ -1037,10 +1004,24 @@ const Sidebar: React.FC<SidebarProps> = ({
                       {currentTrack ? 'No upcoming tracks' : 'Queue is empty'}
                     </p>
                     <p className="text-xs text-[#F5F7FA]/54 max-w-[230px] leading-relaxed">
-                      {canControl
+                      {isMobileTab
+                        ? canControl
+                          ? 'Tap below to search any song or paste a Spotify, YouTube, or Apple Music link.'
+                          : 'Tap below to suggest a song or playlist for room vote.'
+                        : canControl
                         ? 'Search above or paste a Spotify, YouTube, or Apple Music link to line up the next track.'
                         : 'Suggest a song or playlist above. Room votes or the host will add it to the queue.'}
                     </p>
+                    {isMobileTab && !isGtsMasked && (
+                      <button
+                        type="button"
+                        onClick={onFocusSearch}
+                        className="glass-cta mt-2 px-5 py-2.5 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4" />
+                        <span>{canControl ? 'Add a Song' : 'Suggest a Song'}</span>
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <DndContext
@@ -1058,6 +1039,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                             key={item.id || `${item.videoId}-${idx}`}
                             item={item}
                             canControl={canControl}
+                            tapRowToPlay={isMobileTab}
                             onPlay={() => onPlayTrack(item)}
                             onRemove={() => onRemoveFromQueue(idx)}
                           />

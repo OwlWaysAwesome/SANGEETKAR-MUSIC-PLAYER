@@ -153,6 +153,22 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
   const [dragX, setDragX] = useState(0);
   const [isDraggingDeck, setIsDraggingDeck] = useState(false);
   const [rippleKey, setRippleKey] = useState(0);
+  const [showMobileSwipeHint, setShowMobileSwipeHint] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('sangeetkar_seen_deck_swipe_hint') !== '1';
+    } catch {
+      return true;
+    }
+  });
+
+  const dismissMobileSwipeHint = useCallback(() => {
+    setShowMobileSwipeHint(false);
+    try {
+      localStorage.setItem('sangeetkar_seen_deck_swipe_hint', '1');
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const stageRef = useRef<HTMLDivElement>(null);
   const deckPlaneRef = useRef<HTMLDivElement>(null);
@@ -266,6 +282,7 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
       }
 
       if (timeline.length <= 1) return;
+      dismissMobileSwipeHint();
       setCardFlipped(false);
       setBrowseOffset((prev) => {
         const clampedPrev = Math.max(minOffset, Math.min(maxOffset, prev));
@@ -274,7 +291,7 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
         return next;
       });
     },
-    [deckMode, suggestions.length, timeline.length, minOffset, maxOffset]
+    [deckMode, suggestions.length, timeline.length, minOffset, maxOffset, dismissMobileSwipeHint]
   );
 
   // Triggered ONLY when user explicitly taps the ALREADY-CENTERED cover!
@@ -502,7 +519,8 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
               className="glass-pill px-3 py-1.5 rounded-full text-xs font-medium text-[#F5F7FA] flex items-center gap-1.5 shrink-0 cursor-pointer"
             >
               <Minimize2 className="w-3.5 h-3.5" />
-              <span>3D Deck</span>
+              <span className="md:hidden">Back to Player</span>
+              <span className="hidden md:inline">3D Deck</span>
             </button>
           </div>
 
@@ -563,44 +581,79 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
             )}
 
             {deckMode === 'timeline' && (currentTrack || videoId) && !isBrowsingOtherTrack && (
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCardFlipped((v) => !v);
-                    triggerHaptic(8);
-                  }}
-                  aria-pressed={cardFlipped}
-                  className={`h-7 px-2.5 rounded-full text-[11px] font-medium flex items-center gap-1.5 cursor-pointer transition-colors ${
-                    cardFlipped
-                      ? 'bg-white/[0.14] border border-white/[0.18] text-[#F5F7FA]'
-                      : 'glass-pill text-[#F5F7FA]/75 hover:text-[#F5F7FA]'
-                  }`}
-                  title={cardFlipped ? 'Flip card back to cover' : 'Flip center card for live lyrics'}
-                >
-                  {cardFlipped ? <RotateCw className="w-3 h-3" /> : <Mic2 className="w-3 h-3" />}
-                  <span className="hidden sm:inline">{cardFlipped ? 'Cover' : 'Flip Lyrics'}</span>
-                </button>
+              <>
+                {/* Mobile: Always-labeled single-purpose Lyrics & Vinyl pills */}
+                <div className="flex md:hidden items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onToggleLyrics();
+                      triggerHaptic(8);
+                    }}
+                    className="glass-pill h-8 px-3 rounded-full text-[11.5px] font-medium text-[#F5F7FA]/88 flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Mic2 className="w-3.5 h-3.5" />
+                    <span>Lyrics</span>
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setVinylMode((v) => !v);
-                    if (cardFlipped) setCardFlipped(false);
-                    triggerHaptic(8);
-                  }}
-                  aria-pressed={vinylMode}
-                  className={`h-7 px-2.5 rounded-full text-[11px] font-medium flex items-center gap-1.5 cursor-pointer transition-colors ${
-                    vinylMode
-                      ? 'bg-white/[0.14] border border-white/[0.18] text-[#F5F7FA]'
-                      : 'glass-pill text-[#F5F7FA]/75 hover:text-[#F5F7FA]'
-                  }`}
-                  title={vinylMode ? 'Hide vinyl record' : 'Toggle spinning vinyl record'}
-                >
-                  <Disc3 className={`w-3.5 h-3.5 ${vinylMode && isPlaying ? 'animate-spin' : ''}`} />
-                  <span className="hidden sm:inline">Vinyl</span>
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setVinylMode((v) => !v);
+                      triggerHaptic(8);
+                    }}
+                    aria-pressed={vinylMode}
+                    className={`h-8 px-3 rounded-full text-[11.5px] font-medium flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      vinylMode
+                        ? 'bg-white/[0.14] border border-white/[0.18] text-[#F5F7FA]'
+                        : 'glass-pill text-[#F5F7FA]/88'
+                    }`}
+                  >
+                    <Disc3 className={`w-3.5 h-3.5 ${vinylMode && isPlaying ? 'animate-spin' : ''}`} />
+                    <span>Vinyl</span>
+                  </button>
+                </div>
+
+                {/* Desktop: Exact original Flip Lyrics + Vinyl pills (100% untouched) */}
+                <div className="hidden md:flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCardFlipped((v) => !v);
+                      triggerHaptic(8);
+                    }}
+                    aria-pressed={cardFlipped}
+                    className={`h-7 px-2.5 rounded-full text-[11px] font-medium flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      cardFlipped
+                        ? 'bg-white/[0.14] border border-white/[0.18] text-[#F5F7FA]'
+                        : 'glass-pill text-[#F5F7FA]/75 hover:text-[#F5F7FA]'
+                    }`}
+                    title={cardFlipped ? 'Flip card back to cover' : 'Flip center card for live lyrics'}
+                  >
+                    {cardFlipped ? <RotateCw className="w-3 h-3" /> : <Mic2 className="w-3 h-3" />}
+                    <span className="hidden sm:inline">{cardFlipped ? 'Cover' : 'Flip Lyrics'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setVinylMode((v) => !v);
+                      if (cardFlipped) setCardFlipped(false);
+                      triggerHaptic(8);
+                    }}
+                    aria-pressed={vinylMode}
+                    className={`h-7 px-2.5 rounded-full text-[11px] font-medium flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      vinylMode
+                        ? 'bg-white/[0.14] border border-white/[0.18] text-[#F5F7FA]'
+                        : 'glass-pill text-[#F5F7FA]/75 hover:text-[#F5F7FA]'
+                    }`}
+                    title={vinylMode ? 'Hide vinyl record' : 'Toggle spinning vinyl record'}
+                  >
+                    <Disc3 className={`w-3.5 h-3.5 ${vinylMode && isPlaying ? 'animate-spin' : ''}`} />
+                    <span className="hidden sm:inline">Vinyl</span>
+                  </button>
+                </div>
+              </>
             )}
 
             {deckMode === 'timeline' && isBrowsingOtherTrack && (
@@ -610,10 +663,11 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                   setBrowseOffset(0);
                   triggerHaptic(8);
                 }}
-                className="frosted-anchor h-7 px-3 rounded-full text-[11px] font-medium text-[#F5F7FA] flex items-center gap-1.5 cursor-pointer"
+                className="frosted-anchor h-8 md:h-7 px-3.5 md:px-3 rounded-full text-xs md:text-[11px] font-medium text-[#F5F7FA] flex items-center gap-1.5 cursor-pointer"
               >
-                <CornerDownLeft className="w-3 h-3 text-[#F5F7FA]/60" />
-                <span>Now Playing</span>
+                <CornerDownLeft className="w-3.5 h-3.5 md:w-3 md:h-3 text-[#F5F7FA]/60" />
+                <span className="md:hidden">Back to Now Playing</span>
+                <span className="hidden md:inline">Now Playing</span>
               </button>
             )}
           </div>
@@ -670,18 +724,24 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                     type="button"
                     disabled={isSongAddingLocked}
                     onClick={onOpenSearch}
-                    className="glass-cta px-5 py-2.5 rounded-full text-sm font-semibold flex items-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    className="glass-cta px-5 py-3 md:py-2.5 rounded-full text-sm font-semibold flex items-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     <Plus className="w-4 h-4" />
-                    <span>{canControl ? 'Add first track' : 'Suggest a track'}</span>
+                    <span className="md:hidden">
+                      {canControl ? 'Add First Song' : 'Suggest a Song'}
+                    </span>
+                    <span className="hidden md:inline">
+                      {canControl ? 'Add first track' : 'Suggest a track'}
+                    </span>
                   </button>
                   <button
                     type="button"
                     onClick={onCopyInvite}
-                    className="glass-pill px-4 py-2.5 rounded-full text-sm font-medium text-[#F5F7FA]/90 flex items-center gap-2 cursor-pointer"
+                    className="glass-pill px-4 py-3 md:py-2.5 rounded-full text-sm font-medium text-[#F5F7FA]/90 flex items-center gap-2 cursor-pointer"
                   >
                     <Link2 className="w-4 h-4 text-[#F5F7FA]/55" />
-                    <span>Copy invite</span>
+                    <span className="md:hidden">Invite Friends</span>
+                    <span className="hidden md:inline">Copy invite</span>
                   </button>
                 </div>
               </div>
@@ -722,7 +782,7 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                     type="button"
                     data-no-drag="true"
                     onClick={() => browseStep(-1)}
-                    className="hidden sm:flex glass-pill w-9 h-9 rounded-full items-center justify-center text-[#F5F7FA]/70 hover:text-[#F5F7FA] absolute left-2 lg:left-4 z-40 cursor-pointer"
+                    className="flex glass-pill w-8 h-8 md:w-9 md:h-9 rounded-full items-center justify-center text-[#F5F7FA]/80 md:text-[#F5F7FA]/70 hover:text-[#F5F7FA] absolute left-0 md:left-2 lg:left-4 z-40 cursor-pointer"
                     aria-label={deckMode === 'requests' ? 'Previous request' : 'Browse previous'}
                     title={deckMode === 'requests' ? 'Previous request' : 'Browse history'}
                   >
@@ -735,7 +795,7 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                     type="button"
                     data-no-drag="true"
                     onClick={() => browseStep(1)}
-                    className="hidden sm:flex glass-pill w-9 h-9 rounded-full items-center justify-center text-[#F5F7FA]/70 hover:text-[#F5F7FA] absolute right-2 lg:right-4 z-40 cursor-pointer"
+                    className="flex glass-pill w-8 h-8 md:w-9 md:h-9 rounded-full items-center justify-center text-[#F5F7FA]/80 md:text-[#F5F7FA]/70 hover:text-[#F5F7FA] absolute right-0 md:right-2 lg:right-4 z-40 cursor-pointer"
                     aria-label={deckMode === 'requests' ? 'Next request' : 'Browse next'}
                     title={deckMode === 'requests' ? 'Next request' : 'Browse up next'}
                   >
@@ -748,7 +808,7 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                   className={`spatial-deck-plane relative transition-[width,height] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                     cardFlipped && deckMode === 'timeline'
                       ? 'w-[min(86vw,340px)] sm:w-[360px] lg:w-[392px] h-[min(48dvh,384px)] sm:h-[404px] lg:h-[426px]'
-                      : 'w-[min(62vw,236px)] sm:w-[248px] lg:w-[264px] h-[min(43dvh,316px)] sm:h-[336px] lg:h-[354px]'
+                      : 'w-[min(66vw,252px)] md:w-[248px] lg:w-[264px] h-[min(45dvh,334px)] md:h-[336px] lg:h-[354px]'
                   }`}
                 >
                   {/* ======================== TIMELINE 3D CARDS ======================== */}
@@ -885,7 +945,7 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                                   </span>
                                 </div>
 
-                                {/* Floating Top-Right Corner Card Flip Button */}
+                                {/* Floating Top-Right Corner Card Flip Button (Desktop only; mobile uses unified Lyrics pill) */}
                                 {isCenter && isLiveTrack && (
                                   <button
                                     type="button"
@@ -895,7 +955,7 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                                       setCardFlipped(true);
                                       triggerHaptic(8);
                                     }}
-                                    className="tactile-icon absolute top-2.5 right-2.5 z-20 glass-popover w-7 h-7 rounded-full flex items-center justify-center text-[#F5F7FA]/90 hover:text-white hover:scale-105 cursor-pointer"
+                                    className="hidden md:flex tactile-icon absolute top-2.5 right-2.5 z-20 glass-popover w-7 h-7 rounded-full items-center justify-center text-[#F5F7FA]/90 hover:text-white hover:scale-105 cursor-pointer"
                                     title="Flip card for live synced lyrics"
                                     aria-label="Flip card for live synced lyrics"
                                   >
@@ -992,11 +1052,15 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
                                       data-no-drag="true"
                                       onClick={(e) => {
                                         e.stopPropagation();
-                                        setCardFlipped(true);
+                                        if (typeof window !== 'undefined' && window.innerWidth < 768) {
+                                          onToggleLyrics();
+                                        } else {
+                                          setCardFlipped(true);
+                                        }
                                         triggerHaptic(8);
                                       }}
                                       className="text-[10.5px] font-medium text-[#F5F7FA]/65 hover:text-[#F5F7FA] flex items-center gap-1 px-2 py-0.5 rounded-full hover:bg-white/[0.08] transition-colors shrink-0 cursor-pointer"
-                                      title="Flip card for live synced lyrics"
+                                      title="View live synced lyrics"
                                     >
                                       <Mic2 className="w-3 h-3" />
                                       <span>Lyrics</span>
@@ -1238,6 +1302,13 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
             )}
           </div>
 
+          {/* One-time subtle mobile swipe hint when multiple tracks exist in timeline */}
+          {deckMode === 'timeline' && timeline.length > 1 && showMobileSwipeHint && (
+            <p className="md:hidden text-[11px] text-[#F5F7FA]/48 text-center pb-1 shrink-0 z-20">
+              Swipe cover to peek queue · Tap cover to play
+            </p>
+          )}
+
           {/* ================================================================
               BOTTOM PRESENCE ORBIT STRIP (Docked Listener Avatars + Reactions)
               ================================================================ */}
@@ -1245,7 +1316,7 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
             <button
               type="button"
               onClick={onOpenPeople}
-              className="glass-pill relative flex items-center gap-2 pl-2 pr-3 py-1 rounded-full cursor-pointer"
+              className="glass-pill relative flex items-center gap-2 pl-2 pr-3 py-1.5 md:py-1 rounded-full cursor-pointer"
               title="View listeners in this room"
             >
               <div className="flex -space-x-2">
@@ -1291,6 +1362,7 @@ const PlayerStage: React.FC<PlayerStageProps> = ({
               setIsOpen={setReactionOpen}
               sendReaction={sendReaction}
               popoverRef={popoverRef}
+              showLabelOnMobile
             />
           </div>
         </>
